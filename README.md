@@ -12,11 +12,41 @@ The motivating case is VARA, the widely used HF modem by EA5HVK. A braza is an o
 
 Simulation only. There is no modem code here and nothing has been tested on the air.
 
-## The idea
+## Why HF is a hard channel
 
-On HF, the ionosphere changes on a timescale of about a second. A data frame lasts about five seconds, and the signal-to-noise report that picks the next speed level arrives after the channel it describes has gone. The sender is always choosing a speed for conditions that have already passed.
+HF radio reaches beyond the horizon because the upper atmosphere is a plasma that bends radio waves back to the ground. That plasma gives the channel three properties a data link has to live with.
 
-A link can protect itself by running slower than the measured channel allows (a safety margin) and by resending any frame that fails. The second is [automatic repeat request](https://en.wikipedia.org/wiki/Automatic_repeat_request), or ARQ: the receiver checks each frame against a checksum and asks again for any that fail. Both protections cost throughput. Hybrid ARQ keeps the repeat request and stops wasting the failed frame: the receiver keeps its soft values, meaning its confidence in each bit, and combines them with what comes next. That can be a plain resend (Chase combining), or extra parity bits that were computed but not sent the first time (incremental redundancy). With either, a failed frame is no longer wasted, so the link can afford to pick speeds aggressively.
+- A signal arrives by several paths: one hop and two, different layers, and two components split by the Earth's magnetic field. Their travel times differ by 0.5 to several milliseconds. They cancel at some frequencies and add at others, which puts moving notches about 1 kHz apart across the passband.
+- The reflecting layers rise, fall and ripple, so each path carries its own small Doppler shift. Paths drift in and out of phase over a time of about one over the Doppler spread: roughly 10 s on a quiet mid-latitude path, 1 s on a disturbed one, and a tenth of a second through the auroral zone.
+- The usable band follows the sun, the season and the 11-year solar cycle, and flares and geomagnetic storms can shut it for hours.
+
+The received signal therefore swings by tens of decibels, differently at each frequency, over a few seconds. A data frame also lasts a few seconds.
+
+## Automatic repeat request
+
+[Automatic repeat request](https://en.wikipedia.org/wiki/Automatic_repeat_request), or ARQ, is how a link delivers error-free data over such a channel. The sender attaches a checksum to every frame. The receiver checks it, acknowledges a good frame, and the sender repeats any frame that was not acknowledged. Reliability comes from detecting every failure and repeating, so the channel decides only how long delivery takes.
+
+Forward error correction is the complementary tool: the sender adds parity bits so the receiver can repair a damaged frame without asking again. Hybrid ARQ uses both, in three strengths:
+
+| Scheme | What the receiver does with a failed frame | What the sender transmits next |
+|---|---|---|
+| Plain hybrid ARQ | Discards it | The same coded frame again |
+| Chase combining | Keeps its soft values and adds the resend to them | The same coded frame again |
+| Incremental redundancy | Keeps its soft values and decodes with the new bits | Parity bits it had computed but not sent |
+
+A soft value is the receiver's confidence in each bit. Adding the soft values of two copies adds their signal-to-noise ratios, so two frames that each failed can succeed together. A conventional adaptive HF link uses the first row. Modern cellular networks use the third. Braza measures what the second and third would add on HF.
+
+## The timing mismatch
+
+An adaptive link measures the signal-to-noise ratio (SNR) of each frame and uses it to pick the speed of the next. Three timescales decide whether that works:
+
+- The coherence time of the fading, `T_c = 1 / (pi * f_d)`, where `f_d` is the Doppler spread.
+- The frame time `T_f`, about 5 s.
+- The loop delay, from the middle of a measured frame to the middle of the frame that uses the measurement. It is `T_f` plus turnaround, about 6 s.
+
+The loop delay can never be shorter than a frame. A frame short enough to sit inside one fade is therefore measured too late to predict the next. The part of the next frame's SNR the sender cannot predict peaks at 2 to 3 dB, near a Doppler spread of 0.05 Hz, where the coherence time equals the loop delay.
+
+A link without combining has to cover that error with a safety margin, up to 4 dB for 10% frame loss, and it wastes every frame that fails anyway. At low SNR a 3 dB margin halves throughput. With combining, a failed frame still contributes, so the link can drop the margin and pick speeds aggressively.
 
 ## What the simulation says
 
@@ -43,7 +73,36 @@ Across the whole grid (two bandwidths, eight Doppler spreads, six SNRs):
 - The gain is largest at low SNR, where every decibel of margin costs the most throughput.
 - With combining, the best margin turns negative: choose a level the channel probably can't carry, expect the first transmission to fail, and finish it with the next one.
 - The gain disappears when the link is already at its top speed.
-- The result holds across channel realisations, ladder spacings and the standard ITU-R F.1487 mid-latitude channels. The combining gains barely move. The incremental-redundancy gain depends on the code rate: with a rate that rises from 1/3 to 5/6 along the ladder, as in real modems, its median goes from 47% to 55%.
+
+At 2300 Hz, 6 dB and 0.1 Hz, the baseline delivers 540 bit/s, combining with a retuned margin 853 bit/s, and incremental redundancy 979 bit/s. The best margin is about +1 dB without combining and about -3 dB with it: first-transmission loss rises from about 20% to over 80%, and the second transmission completes the frame.
+
+## How stable the result is
+
+Each assumption was varied in turn over the part of the grid where the gain is largest (2300 Hz, Doppler spread 0.05 to 1 Hz, SNR -6 to 12 dB). Median gains:
+
+| Variant | Combine, same margin | Combine, retuned | Incremental redundancy |
+|---|---|---|---|
+| Base case | 25% | 55% | 76% |
+| Four other channel realisations | 22 to 26% | 49 to 51% | 73 to 74% |
+| Ladder spacing 1, 3 or 4 dB | 21 to 25% | 54 to 55% | 74 to 76% |
+| Capacity gap 6 dB / 11 dB | 21% / 29% | 41% / 68% | 65% / 88% |
+| Code rate 1/3 / 3/4 | 23% / 30% | 46% / 109% | 54% / 177% |
+| Code rate rising from 1/3 to 5/6 along the ladder | 25% | 60% | 98% |
+| One level per acknowledgement | 22% | 47% | 70% |
+
+The combining gains hold across everything tested. The incremental-redundancy gain depends on the code rate. With a rate that rises along the ladder, as in real modems, its whole-grid median is 55% against 47% for the main case.
+
+On the standard ITU-R F.1487 test channels the gain follows the Doppler spread and barely depends on the delay:
+
+| Channel | Delay (ms) | Doppler spread (Hz) | Combine, same margin | Combine, retuned | Incremental redundancy |
+|---|---|---|---|---|---|
+| Mid latitude, quiet | 0.5 | 0.1 | 41% | 71% | 94% |
+| Mid latitude, moderate | 1 | 0.5 | 13% | 46% | 65% |
+| Mid latitude, disturbed | 2 | 1 | 9% | 32% | 49% |
+| Low latitude, moderate | 2 | 1.5 | 6% | 25% | 40% |
+| High latitude, disturbed | 7 | 30 | 0% | 9% | 12% |
+
+At 10 Hz and above a frame spans hundreds of fades and the timing mismatch disappears.
 
 ## How far to trust it
 
@@ -56,7 +115,7 @@ The simulator is a link-level abstraction of a generic adaptive link, not a mode
 - Every level is assumed to use a rate-1/2 code. The incremental-redundancy figure depends on this more than on anything else.
 - Each grid point is one 20,000 s channel realisation. Across five realisations the median gains move by about 2 points.
 
-See [docs/report.md](docs/report.md) for the short technical report and [sim/README.md](sim/README.md) for the full model.
+[docs/report.md](docs/report.md) is the technical report, with the ionospheric physics, the timing argument and every table in full. [sim/README.md](sim/README.md) describes the model.
 
 ## Run it
 
@@ -75,6 +134,8 @@ This repository contains no VARA code and no VARA data files, and it never will.
 
 ## Sources
 
+- K. Davies, *Ionospheric Radio*, Peter Peregrinus, 1990.
+- C. C. Watterson, J. R. Juroshek and W. D. Bensema, "Experimental confirmation of an HF channel model", *IEEE Transactions on Communication Technology*, vol. 18, no. 6, 1970.
 - Jose Alberto Nieto Ros (EA5HVK), *VARA HF Modem Specification*, revision 2.0.0, April 2018, and the author's site, <https://rosmodem.wordpress.com/>.
 - Recommendation ITU-R F.1487, *Testing of HF modems with bandwidths of up to about 12 kHz using ionospheric channel simulators*.
 
