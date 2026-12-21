@@ -1,0 +1,232 @@
+//! Speed levels, the frame header, the packet format and the repeat schedule.
+
+use crate::fec::{crc32, crc8_bits, TAIL};
+use crate::ofdm::{payload_bits, HDR_INFO, NSYM_FULL};
+use crate::rng::Rng;
+
+/// What the receiver does with a failed frame, and what the sender sends next.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// Resend the frame; the receiver forgets the failed copy.
+    Discard = 0,
+    /// Resend the frame; the receiver adds the copies (Chase combining).
+    Chase = 1,
+    /// Send further coded bits; the receiver adds them (incremental redundancy).
+    Ir = 2,
+}
+
+impl Mode {
+    pub fn from_u8(v: u8) -> Option<Mode> {
+        match v {
+            0 => Some(Mode::Discard),
+            1 => Some(Mode::Chase),
+            2 => Some(Mode::Ir),
+            _ => None,
+        }
+    }
+    pub fn parse(s: &str) -> Option<Mode> {
+        match s {
+            "discard" => Some(Mode::Discard),
+            "chase" => Some(Mode::Chase),
+            "ir" => Some(Mode::Ir),
+            _ => None,
+        }
+    }
+}
+
+/// A speed level: bits per carrier and the code rate as a fraction.
+#[derive(Clone, Copy, Debug)]
+pub struct Level {
+    pub bps: usize,
+    pub num: usize,
+    pub den: usize,
+}
+
+const fn lv(bps: usize, num: usize, den: usize) -> Level {
+    Level { bps, num, den }
+}
+
+pub const LEVELS: [Level; 11] = [
+    lv(2, 1, 12),
+    lv(2, 1, 6),
+    lv(2, 1, 3),
+    lv(2, 1, 2),
+    lv(2, 2, 3),
+    lv(2, 3, 4),
+    lv(2, 5, 6),
+    lv(4, 1, 2),
+    lv(4, 2, 3),
+    lv(4, 3, 4),
+    lv(4, 5, 6),
+];
+
+/// SNR in dB (in 3 kHz) at which each level loses 10% of its frames on a
+/// steady channel. Measured with `cargo run --release --example calibrate`.
+pub const THRESHOLDS: [f32; 11] = [-5.0, -3.0, 0.0, 2.5, 4.0, 6.0, 6.5, 8.5, 10.5, 12.0, 13.5];
+
+/// Transmissions allowed for one packet before it is rebuilt at a lower level.
+pub const MAX_TX: usize = 6;
+/// Bytes of a packet that are not user data: length, stream offset, checksum.
+pub const OVERHEAD: usize = 2 + 4 + 4;
+
+/// Information bits in a packet at `level`.
+pub fn info_bits(level: usize) -> usize {
+    let l = LEVELS[level];
+    payload_bits(NSYM_FULL, l.bps) * l.num / l.den - TAIL
+}
+
+/// User bytes a packet at `level` can carry.
+pub fn capacity(level: usize) -> usize {
+    info_bits(level) / 8 - OVERHEAD
+}
+
+/// Highest level whose threshold plus `margin_db` is at or below `snr_db`.
+pub fn select(snr_db: f32, margin_db: f32) -> usize {
+    (0..LEVELS.len())
+        .rev()
+        .find(|&l| THRESHOLDS[l] + margin_db <= snr_db)
+        .unwrap_or(0)
+}
+
+/// Symbols in transmission number `txn` of a packet.
+pub fn nsym_for(mode: Mode, txn: usize) -> usize {
+    match (mode, txn) {
+        (Mode::Ir, 1) => 31,
+        (Mode::Ir, 2) => 62,
+        _ => NSYM_FULL,
+    }
+}
+
+/// Where in the packet's send order transmission `txn` starts.
+pub fn start_for(mode: Mode, txn: usize, bps: usize) -> usize {
+    match mode {
+        Mode::Ir => (0..txn).map(|t| payload_bits(nsym_for(mode, t), bps)).sum(),
+        _ => 0,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Header {
+    pub level: usize,
+    /// Packet number, 0 to 63.
+    pub pkt: u8,
+    /// Transmission number of this packet, starting at 0.
+    pub txn: usize,
+    /// Set on the packet that ends the transfer.
+    pub last: bool,
+    pub mode: Mode,
+}
+
+impl Header {
+    /// 24 bits: level (4), packet (6), transmission (3), last (1), mode (2), CRC-8.
+    pub fn to_bits(&self) -> Vec<u8> {
+        let v: u32 = ((self.level as u32) << 12)
+            | ((self.pkt as u32 & 63) << 6)
+            | ((self.txn as u32 & 7) << 3)
+            | ((self.last as u32) << 2)
+            | self.mode as u32;
+        let mut bits: Vec<u8> = (0..16).map(|i| ((v >> (15 - i)) & 1) as u8).collect();
+        let c = crc8_bits(&bits);
+        bits.extend((0..8).map(|i| (c >> (7 - i)) & 1));
+        debug_assert_eq!(bits.len(), HDR_INFO);
+        bits
+    }
+
+    pub fn from_bits(bits: &[u8]) -> Option<Header> {
+        if bits.len() != HDR_INFO {
+            return None;
+        }
+        let c = bits[16..].iter().fold(0u8, |a, &b| (a << 1) | b);
+        if crc8_bits(&bits[..16]) != c {
+            return None;
+        }
+        let v = bits[..16].iter().fold(0u32, |a, &b| (a << 1) | b as u32);
+        let h = Header {
+            level: (v >> 12) as usize,
+            pkt: ((v >> 6) & 63) as u8,
+            txn: ((v >> 3) & 7) as usize,
+            last: (v >> 2) & 1 == 1,
+            mode: Mode::from_u8((v & 3) as u8)?,
+        };
+        (h.level < LEVELS.len() && h.txn < MAX_TX).then_some(h)
+    }
+}
+
+fn whiten(bytes: &mut [u8], pkt: u8) {
+    let mut r = Rng::new(0x5C2A_0000 + pkt as u64);
+    for b in bytes.iter_mut() {
+        *b ^= r.next_u64() as u8;
+    }
+}
+
+/// Lays out a packet's information bits: length (2 bytes), offset of the data
+/// in the byte stream (4), the data, zero fill, CRC-32 (4). All bytes are then
+/// whitened with a sequence that depends on the packet number.
+pub fn build_info(data: &[u8], offset: u32, level: usize, pkt: u8) -> Vec<u8> {
+    let k = info_bits(level);
+    let nb = k / 8;
+    assert!(data.len() + OVERHEAD <= nb);
+    let mut buf = vec![0u8; nb];
+    buf[..2].copy_from_slice(&(data.len() as u16).to_be_bytes());
+    buf[2..6].copy_from_slice(&offset.to_be_bytes());
+    buf[6..6 + data.len()].copy_from_slice(data);
+    let c = crc32(&buf[..nb - 4]);
+    buf[nb - 4..].copy_from_slice(&c.to_be_bytes());
+    whiten(&mut buf, pkt);
+    let mut bits = Vec::with_capacity(k);
+    for b in &buf {
+        bits.extend((0..8).map(|i| (b >> (7 - i)) & 1));
+    }
+    bits.resize(k, 0);
+    bits
+}
+
+/// The inverse of `build_info`. Returns the stream offset and the data, or
+/// None when the checksum fails.
+pub fn parse_info(bits: &[u8], level: usize, pkt: u8) -> Option<(u32, Vec<u8>)> {
+    let nb = info_bits(level) / 8;
+    let mut buf: Vec<u8> = bits[..nb * 8]
+        .chunks(8)
+        .map(|c| c.iter().fold(0u8, |a, &b| (a << 1) | b))
+        .collect();
+    whiten(&mut buf, pkt);
+    if crc32(&buf[..nb - 4]) != u32::from_be_bytes(buf[nb - 4..].try_into().ok()?) {
+        return None;
+    }
+    let len = u16::from_be_bytes([buf[0], buf[1]]) as usize;
+    if len + OVERHEAD > nb {
+        return None;
+    }
+    let offset = u32::from_be_bytes(buf[2..6].try_into().ok()?);
+    Some((offset, buf[6..6 + len].to_vec()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn header_round_trip_and_checksum() {
+        let h = Header {
+            level: 7,
+            pkt: 42,
+            txn: 3,
+            last: true,
+            mode: Mode::Ir,
+        };
+        let mut bits = h.to_bits();
+        assert_eq!(Header::from_bits(&bits), Some(h));
+        bits[5] ^= 1;
+        assert_eq!(Header::from_bits(&bits), None);
+    }
+    #[test]
+    fn packet_round_trip_at_every_level() {
+        for level in 0..LEVELS.len() {
+            let data: Vec<u8> = (0..capacity(level))
+                .map(|i| (i * 7 + level) as u8)
+                .collect();
+            let bits = build_info(&data, 123_456, level, 9);
+            assert_eq!(parse_info(&bits, level, 9), Some((123_456, data)));
+            assert_eq!(parse_info(&bits, level, 10), None);
+        }
+    }
+}

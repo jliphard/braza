@@ -271,6 +271,25 @@ The shortfall has not been broken down. Likely causes are the modem's uneven lad
 
 Symbol timing, carrier frequency, the noise level and the acknowledgements are still ideal. Each point is one 4,000 s channel realisation.
 
+## Two modems on one computer
+
+The test modem now exists as two separate programs that talk through a third, a simulated channel. It is written in Rust, in the `modem` folder, and it removes most of what the Python test modem idealised.
+
+Each station finds frames by itself with a chirp preamble. Acknowledgements are real tone bursts that can be lost. The receiver measures the noise level instead of being told it. The sender and receiver share no state except what crosses the channel as audio.
+
+A 40,000-byte file, two paths 1 ms apart, 0.2 Hz Doppler spread, with the safety margin tuned for each mode:
+
+| Mean SNR | Discard | Chase | Incremental redundancy |
+| --- | --- | --- | --- |
+| 0 dB | 186 bit/s | 293 bit/s (+58%) | 291 bit/s (+56%) |
+| 6 dB | 493 bit/s | 671 bit/s (+36%) | 727 bit/s (+47%) |
+
+These gains match the Python test modem at the same points (56% and 63% at 0 dB, 30% and 48% at 6 dB). Every transfer delivered a byte-identical file, across 72 runs covering Doppler spreads of 0.1 to 1 Hz and three channel realisations.
+
+Two things showed up that the earlier models could not show. At 0 dB, 2 to 4% of transmissions drew no acknowledgement, because a deep fade hid the frame or the reply; the link recovered each time. And the combining modes are far less sensitive to the margin. Chase stays within about 10% of its best across a 3 dB range of margins, while the baseline at 6 dB loses 40% of its throughput when its margin is 2 dB too small.
+
+[The protocol specification](protocol.md) defines what the modem transmits and [the interface specification](interface.md) how programs connect to it. Carrier frequency and sample rate are still assumed exact, and the audio path is a socket, not yet a sound card.
+
 ## Limits
 
 The percentages are an upper bound, and the shape and ranking of the results are firmer than the numbers.
@@ -290,7 +309,7 @@ Two tracks follow, in order of how much they ask of the other station.
 1. Receiver-side combining needs no change on the air. The receiver keeps a failed frame's soft values, combines them with the resend, and asks for faster levels. It depends on resent frames being bit-identical, which can be checked by recording both off the air.
 2. Incremental redundancy changes the protocol. It needs a new acknowledgement meaning "send more parity", a shared rule for which parity bits go out, and a way for two stations to discover support. It is only possible with the cooperation of a modem's author.
 
-The test modem next needs real timing and frequency synchronisation, lost acknowledgements, a stronger code, and a breakdown of why it falls short of the link-level model.
+The modem next needs a sound-card audio path, tolerance for tuning error, a stronger code, and a breakdown of why it falls short of the link-level model.
 
 Nothing has been tested on the air. Before that happens, the author of VARA should hear what the project is, and tests should run only between consenting stations.
 
@@ -300,4 +319,4 @@ Nothing has been tested on the air. Before that happens, the author of VARA shou
 - Recommendation ITU-R F.1487, *Testing of HF modems with bandwidths of up to about 12 kHz using ionospheric channel simulators*.
 - K. Davies, *Ionospheric Radio*, Peter Peregrinus, 1990. Background for the section on the ionosphere.
 - C. C. Watterson, J. R. Juroshek and W. D. Bensema, "Experimental confirmation of an HF channel model", *IEEE Transactions on Communication Technology*, vol. 18, no. 6, 1970.
-- Simulator and results: the [`sim`](../sim) folder of this repository. `braza_sim.py` produces the main grid, `sensitivity.py` the sensitivity runs, and `modem.py` the test modem.
+- Simulator and results: the [`sim`](../sim) folder of this repository. `braza_sim.py` produces the main grid, `sensitivity.py` the sensitivity runs, and `modem.py` the test modem. The two-program modem is in the [`modem`](../modem) folder.

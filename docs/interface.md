@@ -1,0 +1,209 @@
+# Braza test modem: interface specification
+
+Version 1, experimental. This document describes how other programs connect to the Braza test modem. What the modem puts on the air is in [protocol.md](protocol.md).
+
+The modem has three interfaces:
+
+1. An audio stream, which carries the signal to and from a radio. For now the only implementation is a network stream to the channel simulator.
+2. A data port, which carries user bytes to and from a client program.
+3. A command line.
+
+All network interfaces listen on or connect to the loopback address 127.0.0.1 only. None has authentication or encryption. Do not expose them beyond the local machine.
+
+## 1. Programs
+
+| Program | Role |
+|---|---|
+| `braza-modem` | One station. Run two of them, one with `--role send` and one with `--role recv`. |
+| `braza-channel` | The simulated ionosphere between two modems. Also the clock that paces them. |
+
+## 2. Audio stream
+
+The audio stream connects a modem to `braza-channel` over TCP. The channel listens (port 7355 by default); each modem connects.
+
+### 2.1 Format
+
+Audio is real samples at 8000 per second, as 32-bit IEEE 754 floating point, little-endian. Full scale is ±1.0. The modem transmits at a root-mean-square level of 0.1, and the channel's noise level assumes that.
+
+Samples travel in blocks of 160 (20 ms, 640 bytes).
+
+### 2.2 Opening
+
+On connecting, a modem sends 8 bytes:
+
+| Bytes | Value |
+|---|---|
+| 5 | ASCII `BRAZA` |
+| 1 | Interface version: 1 |
+| 1 | Station number: 0 or 1 |
+| 1 | Block size in samples: 160 |
+
+The channel sends nothing in reply. It drops a connection whose opening is malformed, whose block size is not 160, or whose station number is already taken, and keeps waiting. It starts when it has one modem at each station number.
+
+By default the sending modem is station 0 and the receiving modem is station 1. The numbers only decide which noise sequence each station hears, so that a run is repeatable whichever modem connects first.
+
+### 2.3 Exchange
+
+After the opening, the stream is a strict alternation driven by the channel:
+
+1. The channel sends each modem one block: what that station hears now.
+2. Each modem replies with one block: what that station transmits next. A modem that has nothing to transmit sends zeros.
+3. The channel reads both replies, then goes back to step 1.
+
+A modem must send exactly one block for each block it receives, and must not send before receiving. What a modem sends in reply to block n is heard by the other station from block n + 1, plus the channel's own delay of 63 samples and its path delay.
+
+Either side ends the session by closing the connection. The channel stops when either modem disconnects, which closes the other modem's stream.
+
+### 2.4 Pacing
+
+The channel is the clock. By default it runs as fast as the modems can keep up, so several minutes of radio time pass in a second. With `--realtime` it sends one block every 20 ms.
+
+Because both modems count time in samples received, results are identical at any speed.
+
+### 2.5 Channel model
+
+What station A transmits reaches station B as the sum of two paths, the second delayed by `--delay-ms`. Each path is multiplied by its own complex gain that varies with a Gaussian Doppler spectrum of two-sigma width `--doppler`, with mean power one half. White Gaussian noise is then added at the level set by `--snr`. Both directions fade identically and have independent noise. `--doppler 0` gives a single steady path.
+
+## 3. Data port
+
+With `--data-port PORT` a modem listens on 127.0.0.1:PORT for client connections. The port carries raw user bytes with no framing, in one direction only.
+
+Sending modem:
+
+- Bytes a client writes are queued for delivery to the other station, in the order written.
+- When a client closes its connection, the modem treats the input as complete. It delivers what is queued, marks the final packet "last", and exits when that packet is acknowledged.
+- The modem writes nothing to the client.
+
+Receiving modem:
+
+- Delivered bytes are written to every connected client, in order, with no gaps and no repeats.
+- Bytes that arrive while no client is connected are held and written to the first client that connects.
+- Anything a client writes is ignored.
+
+Without `--data-port`, a sending modem takes its data from `--send FILE` or `--text STRING` and a receiving modem writes to `--recv FILE` or to standard output.
+
+## 4. Command line
+
+### 4.1 braza-modem
+
+```
+braza-modem --role send|recv [options]
+```
+
+| Option | Applies to | Meaning | Default |
+|---|---|---|---|
+| `--role send\|recv` | both | Which end of the link this station is. Required. | |
+| `--channel HOST:PORT` | both | Audio stream to connect to. | 127.0.0.1:7355 |
+| `--station N` | both | Station number for the audio stream, 0 or 1. | 0 for send, 1 for recv |
+| `--mode discard\|chase\|ir` | both | Sender: how repeats are sent. Receiver: only selects the default margin; it follows the mode in each frame header. | ir |
+| `--margin DB` | recv | Safety margin when choosing the next speed level. | +2, −2 or −3 by mode |
+| `--start-level N` | send | Level of the first packet, 0 to 10. | 2 |
+| `--send FILE` | send | File to send. | |
+| `--text STRING` | send | Text to send. | |
+| `--recv FILE` | recv | Where to write received bytes. | standard output |
+| `--data-port PORT` | both | Use the data port of section 3. | off |
+| `--max-seconds S` | both | Stop after this much audio. | no limit |
+| `--quiet` | both | Print only the summary. | off |
+
+The sending modem exits when the transfer is complete. The receiving modem exits when its audio stream closes.
+
+### 4.2 braza-channel
+
+```
+braza-channel [options]
+```
+
+| Option | Meaning | Default |
+|---|---|---|
+| `--port N` | TCP port to listen on. | 7355 |
+| `--snr DB` | Signal-to-noise ratio in 3 kHz. | 10 |
+| `--doppler HZ` | Doppler spread; 0 for a steady single path. | 0.5 |
+| `--delay-ms MS` | Delay of the second path. | 1 |
+| `--seed N` | Selects the fading and noise sequences. | 1 |
+| `--realtime` | Run at the speed of real audio. | off |
+| `--quiet` | Print nothing. | off |
+
+### 4.3 Output
+
+Both programs write messages to standard error. Standard output carries only received data.
+
+Progress lines start with the station's role and the time in seconds of audio:
+
+```
+send:     6.08s  send  packet  1 level  5 transmission 0 (125 symbols, 993 bytes)
+recv:    11.26s  recv  packet  1 level  5 transmission 0  SNR   1.8 dB  failed  ask level 4
+```
+
+Each modem ends with one summary line:
+
+```
+send: 40000 bytes in 450.7 s = 710 bit/s; 36 packets (30 needed a repeat), 103 transmissions, 0 missed
+```
+
+"Missed" counts acknowledgements the sender did not hear, or frames whose header the receiver could not read.
+
+Exit status is 0 on normal exit, 2 for a bad command line, and non-zero if a file or connection could not be opened.
+
+## 5. Library
+
+`braza-core` exposes the station as a library for programs that supply their own audio, such as a sound-card front end.
+
+```rust
+use braza_core::link::{Config, Role, Station};
+use braza_core::frame::Mode;
+
+let mut station = Station::new(Config {
+    role: Role::Send, mode: Mode::Ir, margin_db: -3.0, start_level: 2,
+});
+station.push_data(b"hello");
+station.close_input();
+
+// For every block of audio heard, get the block to transmit:
+station.process(&heard, &mut to_transmit);
+```
+
+| Call | Meaning |
+|---|---|
+| `process(rx, tx)` | Feed received samples; fills `tx`, of the same length, with samples to transmit. Any block length works. |
+| `push_data(bytes)` | Sender: queue bytes. |
+| `close_input()` | Sender: no more bytes will come. |
+| `take_data()` | Receiver: bytes delivered since the last call. |
+| `finished()` | Sender: all bytes acknowledged. Receiver: the final packet has arrived. |
+| `take_log()` | Progress lines since the last call. |
+| `stats` | Counters: transmissions, packets, repeats, missed, bytes. |
+
+The station keeps all its timing in samples processed. The caller only has to keep the two audio directions in step: `tx` from one call is transmitted while the `rx` for the next call is being heard.
+
+## 6. Examples
+
+Send a file through a fading channel and check it arrived:
+
+```
+cd modem
+./run_link.sh myfile.txt --snr 6 --doppler 0.2 --mode ir --verbose
+```
+
+The same by hand, in three terminals:
+
+```
+cargo run --release -p braza-channel -- --snr 6 --doppler 0.2
+cargo run --release -p braza-modem   -- --role recv --recv out.txt
+cargo run --release -p braza-modem   -- --role send --send myfile.txt
+```
+
+Through the data ports, with `nc` as the client:
+
+```
+cargo run --release -p braza-channel -- --realtime
+cargo run --release -p braza-modem   -- --role recv --data-port 7401
+cargo run --release -p braza-modem   -- --role send --data-port 7400
+nc 127.0.0.1 7401                      # prints what arrives
+echo "hello over HF" | nc 127.0.0.1 7400
+```
+
+## 7. Planned
+
+- An audio backend for sound cards, so the same modem drives a real radio or a virtual audio cable.
+- Transmit keying (push-to-talk) for a radio.
+- Data in both directions on the data port.
+- A control port for status and settings while running.

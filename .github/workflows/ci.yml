@@ -1,0 +1,22 @@
+name: modem
+
+on:
+  push:
+    paths: ["modem/**", ".github/workflows/ci.yml"]
+  pull_request:
+    paths: ["modem/**", ".github/workflows/ci.yml"]
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: modem
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build --release
+      - run: cargo test --release

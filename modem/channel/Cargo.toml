@@ -1,0 +1,10 @@
+[package]
+name = "braza-channel"
+description = "A simulated HF channel that connects two Braza modems"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+braza-core = { path = "../core" }

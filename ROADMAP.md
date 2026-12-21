@@ -32,15 +32,18 @@ Track B is only possible with the cooperation of a modem's author.
 
 Done: several channel realisations, ladder spacing, capacity gap, code rate (fixed and rising along the ladder), single-step level changes, and the ITU-R F.1487 channels. See the report.
 
-A first sample-level test modem exists (`sim/modem.py`). It gives about two-thirds of the link-level gains.
+A sample-level test modem exists in Python (`sim/modem.py`), and as two Rust programs that talk through a simulated channel (`modem/`). Both give about two-thirds of the link-level gains.
+
+Done in the Rust modem: frame detection, tone-burst acknowledgements that can be lost, noise measurement, speed adaptation, Chase combining, incremental redundancy, and a local data port.
 
 Still to do:
 
-- Find where the modem's shortfall comes from: the ladder, the channel estimate, the code, or the parity schedule.
-- Add timing and frequency synchronisation, and acknowledgements that can be lost.
-- Replace the convolutional code with a turbo or LDPC code.
-- Add impulse noise and interference.
-- Move from complex baseband to real audio, then to two sound cards.
+- A sound-card audio backend, then a virtual audio cable, then two radios into dummy loads.
+- Tolerance for carrier-frequency and sample-rate error.
+- Station identification, connection setup, and data in both directions.
+- A turbo or LDPC code in place of the convolutional code.
+- Find where the shortfall against the link-level model comes from.
+- Impulse noise and interference in the channel simulator.
 
 ## Before anything goes on the air
 

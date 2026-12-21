@@ -10,7 +10,7 @@ The motivating case is VARA, the widely used HF modem by EA5HVK. A braza is an o
 
 ## Status
 
-Simulation only. The repository holds a link-level simulator and a small test modem that runs through a simulated channel. Nothing has been tested on the air.
+Simulation only. The repository holds a link-level simulator, a Python test modem, and a working modem in Rust: two stations that exchange files through a simulated ionosphere on one computer. Nothing has been tested on the air.
 
 ## Why HF is a hard channel
 
@@ -118,6 +118,24 @@ Median gain over ten points (Doppler spread 0.05 to 1 Hz, mean SNR 0 and 6 dB):
 
 The pattern matches the model: the gain peaks near 0.1 Hz and is larger at low SNR. The size is about two-thirds. The shortfall has not been broken down yet. Symbol timing, carrier frequency and the acknowledgements are still ideal.
 
+## Two modems on one computer
+
+The [`modem`](modem) folder holds the same design as three Rust programs: two stations and a simulated channel between them, exchanging audio over local sockets. Each station finds frames with a chirp preamble, acknowledges with tone bursts, measures the noise itself, and shares nothing with the other except what crosses the channel.
+
+```
+cd modem
+./run_link.sh ../README.md --snr 6 --doppler 0.2 --mode ir --verbose
+```
+
+A 40,000-byte file at 0.2 Hz Doppler spread, margins tuned for each mode:
+
+| Mean SNR | Discard | Chase | Incremental redundancy |
+|---|---|---|---|
+| 0 dB | 186 bit/s | 293 bit/s (+58%) | 291 bit/s (+56%) |
+| 6 dB | 493 bit/s | 671 bit/s (+36%) | 727 bit/s (+47%) |
+
+Every transfer delivered a byte-identical file. [docs/protocol.md](docs/protocol.md) specifies what the modem transmits, and [docs/interface.md](docs/interface.md) how to connect to it.
+
 ## How far to trust it
 
 The simulator is a link-level abstraction of a generic adaptive link, not a model of any particular modem. Treat the shape and ranking of the results as firmer than the percentages.
@@ -132,6 +150,8 @@ The simulator is a link-level abstraction of a generic adaptive link, not a mode
 [docs/report.md](docs/report.md) is the technical report, with the ionospheric physics, the timing argument and every table in full. [sim/README.md](sim/README.md) describes the model.
 
 ## Run it
+
+The Rust modem has its own instructions in [modem/README.md](modem/README.md). The Python simulators:
 
 ```
 pip install numpy

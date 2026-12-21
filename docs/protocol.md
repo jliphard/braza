@@ -1,0 +1,285 @@
+# Braza test modem: protocol specification
+
+Version 1, experimental. This document describes what the Braza test modem puts on the air, in enough detail to build a second implementation that talks to it. The code in `modem/core` is the reference; where the two disagree, that is a bug in one of them.
+
+The protocol is our own design. It is not compatible with any other modem.
+
+This version is for simulation and bench testing. It is not ready for use on the air: it has no station identification, no connection setup, and no tolerance for tuning error. Section 13 lists what is missing.
+
+## 1. Conventions
+
+- Audio is real-valued samples at 8000 per second. Full scale is ±1.0.
+- Every transmitted waveform has a root-mean-square level of 0.1.
+- Bits are written most significant first. Multi-byte numbers are big-endian.
+- "SNR" means signal power over noise power in a 3 kHz bandwidth.
+- Frequencies are multiples of 31.25 Hz (8000 / 256). "Bin b" means b × 31.25 Hz.
+
+## 2. Overview
+
+The link is half duplex and stop-and-wait. One station sends data; the other answers.
+
+1. The sender transmits a data transmission: an upward chirp, then OFDM symbols.
+2. The receiver decodes it and, 0.2 s after it ends, transmits an acknowledgement: a downward chirp, then eight tones.
+3. The sender, 0.2 s after the acknowledgement ends, transmits again: a new packet if the last was accepted, otherwise more of the same packet.
+
+A packet is a block of user bytes protected by one codeword. A packet may take several transmissions. What a repeat contains depends on the mode (section 9).
+
+## 3. Pseudo-random generator
+
+Pilot values, cell positions, the interleaver, whitening and the acknowledgement sequences all come from one generator, so they need no tables. It is xoshiro256** seeded through SplitMix64. All arithmetic is on unsigned 64-bit integers and wraps.
+
+Seeding from a 64-bit `seed`:
+
+```
+z = seed + 0x9E3779B97F4A7C15
+for i in 0..3:
+    z = z + 0x9E3779B97F4A7C15
+    x = z
+    x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9
+    x = (x ^ (x >> 27)) * 0x94D049BB133111EB
+    s[i] = x ^ (x >> 31)
+```
+
+Each output:
+
+```
+r = rotl(s[1] * 5, 7) * 9
+t = s[1] << 17
+s[2] ^= s[0];  s[3] ^= s[1];  s[1] ^= s[2];  s[0] ^= s[3]
+s[2] ^= t
+s[3] = rotl(s[3], 45)
+return r
+```
+
+Derived operations:
+
+- `uniform()` is `(next() >> 11) / 2^53`.
+- `below(n)` is `floor(uniform() * n)`, limited to `n - 1`.
+- `shuffle(v)`: for `i` from `len - 1` down to 1, swap `v[i]` with `v[below(i + 1)]`.
+
+Check: with seed 1 the first four outputs are `f9d20113ec80c6d5`, `d16e236e5cdc6563`, `68a40f278366062a`, `8fee6a914b3be91c`.
+
+## 4. Chirps
+
+Every transmission starts with a 160 ms (1280-sample) linear sweep:
+
+```
+x(t) = 0.1 × √2 × cos(2π (f0 t + (f1 − f0) t² / (2 T))),   T = 0.16 s
+```
+
+A data transmission sweeps up, from f0 = 600 Hz to f1 = 2400 Hz. An acknowledgement sweeps down, from 2400 Hz to 600 Hz. The first sample after the chirp is the first sample of the first symbol or tone.
+
+## 5. OFDM symbols
+
+| Parameter | Value |
+|---|---|
+| Carriers | 61, at bins 18 to 78 (562.5 to 2437.5 Hz) |
+| Carrier spacing | 31.25 Hz |
+| Symbol body | 256 samples (32 ms) |
+| Cyclic prefix | 64 samples (8 ms), a copy of the body's last 64 samples, sent first |
+| Symbol | 320 samples (40 ms) |
+
+Carriers are numbered c = 0 to 60 from the lowest. The body of a symbol with carrier values X_c is
+
+```
+x[n] = A × Re( Σ_c X_c × exp(2πi (18 + c) n / 256) ),   n = 0..255,   A = 0.1 × √(2 / 61)
+```
+
+Carriers with c divisible by 4 are pilots (16 of them). The other 45 are data carriers.
+
+Pilot values. Seed the generator with `0x0B7A2A01`. For symbol s = 0, 1, … and, within it, pilot p = 0 to 15 (carrier 4p), take one output v. The pilot is ((bit 0 of v is 0 ? +1 : −1) + i (bit 1 of v is 0 ? +1 : −1)) / √2. Symbol numbering restarts at 0 in every transmission.
+
+## 6. Cells
+
+A data carrier in one symbol is a cell. In a transmission, cell number = symbol × 45 + j, where j counts the data carriers of that symbol from the lowest.
+
+A transmission has 125, 62 or 31 symbols (section 9).
+
+Header cells. Seed the generator with `0x0B7A2A02`, shuffle the list 0, 1, …, 1394 (the cells of the first 31 symbols), take the first 270 entries and sort them ascending. These 270 cells carry the header in every transmission, whatever its length.
+
+Payload cells are all the other cells, in ascending order. A transmission of S symbols at b bits per cell therefore carries (45 S − 270) × b payload bits: 10710 for a full QPSK frame.
+
+## 7. Modulation
+
+QPSK, 2 bits (b0, b1) per cell: ((b0 = 0 ? +1 : −1) + i (b1 = 0 ? +1 : −1)) / √2.
+
+16-QAM, 4 bits (b0, b1, b2, b3) per cell: (L(b0, b1) + i L(b2, b3)) / √10, where L maps 00 → −3, 01 → −1, 11 → +1, 10 → +3.
+
+Header cells always use QPSK. Payload cells use the level's modulation.
+
+Payload interleaving. For a transmission of S symbols at b bits per cell, with N payload bits: seed the generator with `0x0B7A2B00 + 8 S + b` and shuffle the list 0 … N − 1 to get `perm`. Payload bit i goes to interleaved position `perm[i]`. Payload cell m (in ascending cell order) takes interleaved bits m b to m b + b − 1.
+
+## 8. Coding
+
+Mother code. Rate 1/3 convolutional, constraint length 7, generators 133, 171 and 165 (octal). With input bit u and the previous six inputs held in a register, newest in bit 5:
+
+```
+reg = (u << 6) | state
+output j = parity(reg & generator[j]),   j = 0, 1, 2
+state = reg >> 1
+```
+
+The encoder starts in state 0. Six zero bits follow the information bits, so it ends in state 0. An information block of k bits gives n = k + 6 steps and 3n coded bits; coded bit 3t + j is output j of step t.
+
+Send order. Coded bits are sent in a fixed order that spreads any leading stretch evenly over the block. Let `step = round(0.6180339887 × n)`, increased by 1 until it shares no factor with n. Then
+
+```
+order[j × n + i] = 3 × ((i × step) mod n) + j,   j = 0..2,  i = 0..n−1
+```
+
+A transmission that starts at position `start` and carries N payload bits sends coded bits `order[(start + i) mod 3n]` for i = 0 … N − 1. When N exceeds what is left, the order wraps and bits repeat.
+
+Check: for n = 100 the order begins 0, 189, 78, 267, 156, 45, 234, 123.
+
+## 9. Speed levels and repeats
+
+A level fixes the modulation and the code rate of a packet. Its k information bits are `floor(N × num / den) − 6`, where N is the payload bits of a full 125-symbol frame.
+
+| Level | Modulation | Code rate | Information bits | User bytes | Threshold (dB) |
+|---|---|---|---|---|---|
+| 0 | QPSK | 1/12 | 886 | 100 | −5.0 |
+| 1 | QPSK | 1/6 | 1779 | 212 | −3.0 |
+| 2 | QPSK | 1/3 | 3564 | 435 | 0.0 |
+| 3 | QPSK | 1/2 | 5349 | 658 | 2.5 |
+| 4 | QPSK | 2/3 | 7134 | 881 | 4.0 |
+| 5 | QPSK | 3/4 | 8026 | 993 | 6.0 |
+| 6 | QPSK | 5/6 | 8919 | 1104 | 6.5 |
+| 7 | 16-QAM | 1/2 | 10704 | 1328 | 8.5 |
+| 8 | 16-QAM | 2/3 | 14274 | 1774 | 10.5 |
+| 9 | 16-QAM | 3/4 | 16059 | 1997 | 12.0 |
+| 10 | 16-QAM | 5/6 | 17844 | 2220 | 13.5 |
+
+The threshold is the SNR at which the reference implementation loses 10% of frames on a steady channel. It guides level selection and is not part of the signal.
+
+At levels 0 and 1 the 3n coded bits fill less than one frame, so the send order wraps and every bit is sent several times.
+
+Transmissions of a packet are numbered from 0. The mode decides their length and starting position:
+
+| Mode | Number | Transmission 0 | Transmission 1 | Transmission 2 | Transmissions 3 to 5 |
+|---|---|---|---|---|---|
+| Discard | 0 | 125 symbols from position 0 | the same | the same | the same |
+| Chase | 1 | 125 symbols from position 0 | the same | the same | the same |
+| Incremental redundancy | 2 | 125 symbols from position 0 | 31 symbols | 62 symbols | 125 symbols each |
+
+In incremental redundancy each transmission starts where the previous one ended in the send order.
+
+A packet gets at most 6 transmissions. After that the sender abandons the packet number, returns its bytes to the queue, and builds a new packet at a lower level.
+
+What the receiver does with repeats:
+
+- Discard: decode each transmission alone.
+- Chase and incremental redundancy: keep one soft value per coded bit of the packet, add every transmission's soft values at the positions it carried, and decode the sum.
+
+## 10. Header
+
+Every transmission carries a 24-bit header:
+
+| Bits | Field |
+|---|---|
+| 4 | Level, 0 to 10 |
+| 6 | Packet number, 0 to 63, increasing by 1 (mod 64) for each new packet |
+| 3 | Transmission number, 0 to 5 |
+| 1 | Last: set on the packet that ends the transfer |
+| 2 | Mode: 0 discard, 1 Chase, 2 incremental redundancy |
+| 8 | CRC-8 of the 16 bits above |
+
+The CRC-8 has polynomial x⁸ + x² + x + 1 (0x07), starts at 0, takes bits most significant first, and has no final inversion.
+
+The 24 bits are encoded with the mother code (30 steps, 90 coded bits, coded bit 3t + j in natural order, not the send order). Header cell i, in ascending cell order, carries coded bits (2i mod 90) and (2i + 1) mod 90. Each coded bit is therefore sent six times.
+
+A receiver that cannot verify the header's CRC must ignore the transmission and send no acknowledgement.
+
+## 11. Packet
+
+The k information bits of a packet hold floor(k / 8) bytes, followed by zero bits.
+
+| Bytes | Field |
+|---|---|
+| 2 | Length L of the user data |
+| 4 | Offset of the first data byte in the transfer's byte stream, starting at 0 |
+| L | User data |
+| … | Zero fill |
+| 4 | CRC-32 of all preceding bytes |
+
+The CRC-32 is the IEEE 802.3 one (reflected polynomial 0xEDB88320, initial value and final inversion 0xFFFFFFFF). Check: the CRC-32 of the ASCII string `123456789` is `CBF43926`.
+
+Whitening. After the CRC is in place, seed the generator with `0x5C2A0000 + packet number` and XOR each byte, in order, with the low 8 bits of one output.
+
+Delivery. The receiver keeps a count of bytes delivered. It delivers from a decoded packet only the bytes at or beyond that count, and nothing if the packet's offset is beyond it. A packet repeated under a new number therefore never duplicates data.
+
+## 12. Acknowledgement
+
+An acknowledgement is a downward chirp followed by eight tones of 320 samples (40 ms) each. Tone number m, 0 to 15, is at bin 18 + 4m (562.5 + 125 m Hz):
+
+```
+x[n] = 0.1 × √2 × cos(2π (18 + 4m) n / 256),   n = 0..319
+```
+
+The phase restarts at each tone.
+
+There are 32 messages. Message number = 16 × accepted + level, where `accepted` is 1 if the packet decoded and `level` is the level the receiver asks for next.
+
+Each message has its own sequence of eight tones:
+
+```
+ 0: 12  0  4 14  5  0 12  3      16:  7  3  6 12 12  6  9  0
+ 1: 14 13 11 11  9  1  9  4      17: 10  8  7 12  5  6  3 11
+ 2:  0  5  2  5 11  0  9 12      18: 10  9 10  4 15  3  1 15
+ 3: 15  5 14  9  3  0  5  7      19: 13  1 15  0 15  7  3 12
+ 4: 12  5  9  2  8 12 11  2      20:  4  4  6  9  8  2  3  3
+ 5:  9 13  4  4  5  3 10  5      21: 15  9  7  5  7  4  1  6
+ 6: 15  6  4 12  0 12  1  3      22: 14  7 11 13 14  5  5  0
+ 7: 15  2  6  4  5  5  1  2      23:  8  7 11  2  6  6  9  9
+ 8:  2  7  0  3 14  7  7  2      24:  1  2 12  2  8 13  8 12
+ 9: 14  7  6  6  6  0  7  3      25:  1  7  1 15  4 15  9  5
+10:  9  8  0 15 11  5  9  1      26: 14  5 15  5  4  5  4 11
+11: 14  8  4 15  3  2 11  4      27:  4 15  6 11  9  0 13 13
+12:  9 15 12 10  9 14  3  4      28:  5  5  2  7  5 10  3  2
+13: 11  0  4  3  3 15  4 13      29: 15 11  1  3  3  8  7 11
+14:  1  6  6  0  9 11  4  5      30:  8  5  7 13 12 13 10  9
+15:  3 14 15 12  9  4  1  2      31: 12 15  1 12 13 14  2 14
+```
+
+Any two sequences differ in at least six of the eight places. The table is generated as follows: for seed 0x0ACC0000, 0x0ACC0001, … fill 32 sequences in order with `below(16)`, and keep the first seed whose table has that property. `cargo run --release --example tables` prints it.
+
+## 13. Timing and rules
+
+| Interval | Value |
+|---|---|
+| End of a data transmission to start of its acknowledgement | 0.2 s (1600 samples) |
+| End of an acknowledgement to start of the next data transmission | 0.2 s |
+| How long the sender waits for an acknowledgement's chirp to start | 1.5 s after its own transmission ends |
+
+Sender:
+
+- The first packet uses a configured level (2 by default).
+- On "accepted": the packet is done. The next packet uses the level in the acknowledgement.
+- On "not accepted", an unreadable acknowledgement, or none: send the packet's next transmission. After the sixth, abandon the packet (section 9) and continue at one level lower, or at the level asked for if that is lower still.
+- The transfer ends when the packet marked "last" is accepted.
+
+Receiver:
+
+- Answer every transmission whose header verifies.
+- If the packet number is the one just delivered, answer "accepted" without decoding again. This covers a lost acknowledgement.
+- Start afresh, forgetting stored soft values, whenever the packet number or level changes.
+- Ask for the highest level whose threshold plus a margin is at or below the SNR measured on the transmission just received. The margin is the receiver's choice. The reference uses +2 dB for discard, −2 dB for Chase and −3 dB for incremental redundancy.
+
+## 14. Notes for receivers
+
+These describe the reference receiver. Other designs are free to differ.
+
+- Chirp detection correlates the input with the complex chirp and divides by the input's energy. It declares a chirp above 0.04 and takes the strongest value in the next 6 ms as its start.
+- Each symbol's FFT starts 24 samples (3 ms) before the body, inside the cyclic prefix, and the resulting phase slope is removed. This tolerates a late timing estimate and a path that arrives earlier than the one detected.
+- The channel is estimated at the pilots, averaged over three symbols, and interpolated linearly across frequency. This limits usable delay spread to about 4 ms.
+- Noise is measured in bins 96 to 120 (3000 to 3750 Hz), above the signal.
+- SNR is reported as the SNR that would give the same average capacity over all data cells, divided by 1.574 to refer it to 3 kHz.
+- Acknowledgement tones are detected by energy alone. The message with the largest total energy over its eight tones wins if it has at least 1.5 times the energy of the runner-up.
+
+## 15. Not yet specified
+
+- Station identification. Amateur rules require it; this version has none.
+- Calling, connecting and disconnecting. The two stations must be started in their roles.
+- Data in both directions within one session.
+- Carrier frequency error and sample-rate error. The reference assumes both are zero.
+- Transmit and receive filtering for a real radio's passband.
+- Bandwidths other than 1.9 kHz.
