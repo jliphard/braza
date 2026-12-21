@@ -8,3 +8,9 @@ repository.workspace = true
 
 [dependencies]
 braza-core = { path = "../core" }
+cpal = { version = "0.18", optional = true }
+
+[features]
+# Sound-card audio (speaker and microphone, or a radio's audio interface).
+# Off by default so that the plain build has no outside dependencies.
+soundcard = ["dep:cpal"]

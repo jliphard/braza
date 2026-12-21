@@ -1,7 +1,11 @@
 //! braza-modem: one station of the link.
 //!
-//! Connects to an audio stream (for now, the channel simulator), and either
-//! sends bytes to the other station or receives them. See docs/interface.md.
+//! Connects to an audio stream (the channel simulator, or with `--audio` the
+//! computer's sound devices) and either sends bytes to the other station or
+//! receives them. See docs/interface.md.
+
+#[cfg(feature = "soundcard")]
+mod audio;
 
 use braza_core::frame::{Mode, LEVELS};
 use braza_core::link::{Config, Role, Station};
@@ -16,6 +20,8 @@ const HELLO: &[u8; 6] = b"BRAZA\x01";
 struct Args {
     role: Role,
     channel: String,
+    audio: bool,
+    linger: f64,
     mode: Mode,
     margin: Option<f32>,
     start_level: usize,
@@ -32,7 +38,11 @@ fn usage() -> ! {
     eprintln!(
         "braza-modem --role send|recv [options]\n\
          \n\
-         --channel HOST:PORT  audio stream to connect to (default 127.0.0.1:7355)\n\
+         --channel HOST:PORT  channel simulator to connect to (default 127.0.0.1:7355)\n\
+         --audio              use the default microphone and speaker instead\n\
+         \x20                    (needs a build with --features soundcard)\n\
+         --linger S           receiver with --audio: keep answering this long after\n\
+         \x20                    the last packet, in case the reply was lost (default 8)\n\
          --mode MODE          discard, chase or ir (default ir)\n\
          --margin DB          receiver: safety margin when choosing the speed level\n\
          \x20                    (default +2 for discard, -2 for chase, -3 for ir)\n\
@@ -54,6 +64,8 @@ fn parse() -> Args {
     let mut a = Args {
         role: Role::Recv,
         channel: "127.0.0.1:7355".into(),
+        audio: false,
+        linger: 8.0,
         mode: Mode::Ir,
         margin: None,
         start_level: 2,
@@ -78,6 +90,8 @@ fn parse() -> Args {
                 })
             }
             "--channel" => a.channel = val(),
+            "--audio" => a.audio = true,
+            "--linger" => a.linger = val().parse().unwrap_or_else(|_| usage()),
             "--mode" => a.mode = Mode::parse(&val()).unwrap_or_else(|| usage()),
             "--margin" => a.margin = Some(val().parse().unwrap_or_else(|_| usage())),
             "--start-level" => a.start_level = val().parse().unwrap_or_else(|_| usage()),
@@ -102,6 +116,73 @@ fn parse() -> Args {
         usage();
     }
     a
+}
+
+/// Where the audio comes from and goes to.
+enum Io {
+    Simulator(TcpStream, Vec<u8>),
+    #[cfg(feature = "soundcard")]
+    Card(audio::Audio),
+}
+
+impl Io {
+    /// Next block of received audio. False when the stream has ended.
+    fn read(&mut self, rx: &mut [f32]) -> bool {
+        match self {
+            Io::Simulator(sock, bytes) => {
+                if sock.read_exact(bytes).is_err() {
+                    return false;
+                }
+                for (v, b) in rx.iter_mut().zip(bytes.chunks_exact(4)) {
+                    *v = f32::from_le_bytes(b.try_into().unwrap());
+                }
+                true
+            }
+            #[cfg(feature = "soundcard")]
+            Io::Card(a) => {
+                a.read(rx);
+                true
+            }
+        }
+    }
+
+    /// Hands over the block to transmit. False when the stream has ended.
+    fn write(&mut self, tx: &[f32]) -> bool {
+        match self {
+            Io::Simulator(sock, bytes) => {
+                for (b, v) in bytes.chunks_exact_mut(4).zip(tx) {
+                    b.copy_from_slice(&v.to_le_bytes());
+                }
+                sock.write_all(bytes).is_ok()
+            }
+            #[cfg(feature = "soundcard")]
+            Io::Card(a) => {
+                a.write(tx);
+                true
+            }
+        }
+    }
+}
+
+fn open_io(a: &Args) -> std::io::Result<Io> {
+    if a.audio {
+        #[cfg(feature = "soundcard")]
+        {
+            let card = audio::Audio::open().map_err(std::io::Error::other)?;
+            eprintln!("audio: {}", card.description);
+            return Ok(Io::Card(card));
+        }
+        #[cfg(not(feature = "soundcard"))]
+        {
+            eprintln!("this build has no sound-card support; rebuild with: cargo build --release --features soundcard");
+            std::process::exit(2);
+        }
+    }
+    let mut sock = TcpStream::connect(&a.channel)?;
+    sock.set_nodelay(true)?;
+    sock.write_all(HELLO)?;
+    sock.write_all(&[a.station, BLOCK as u8])?;
+    Ok(Io::Simulator(sock, vec![0u8; BLOCK * 4]))
 }
 
 /// Events from the data port's reader thread.
@@ -181,21 +262,31 @@ fn main() -> std::io::Result<()> {
         _ => Box::new(std::io::stdout()),
     };
 
-    let mut sock = TcpStream::connect(&a.channel)?;
-    sock.set_nodelay(true)?;
-    sock.write_all(HELLO)?;
-    sock.write_all(&[a.station, BLOCK as u8])?;
+    let mut io = open_io(&a)?;
 
     let mut rx = vec![0f32; BLOCK];
     let mut tx = vec![0f32; BLOCK];
-    let mut bytes = vec![0u8; BLOCK * 4];
     let mut pending: Vec<u8> = Vec::new();
+    let mut finished_at: Option<f64> = None;
+    let (mut level_sum, mut level_n, mut level_next) = (0f64, 0u64, 5.0f64);
     loop {
-        if sock.read_exact(&mut bytes).is_err() {
+        if !io.read(&mut rx) {
             break; // the audio stream ended
         }
-        for (v, b) in rx.iter_mut().zip(bytes.chunks_exact(4)) {
-            *v = f32::from_le_bytes(b.try_into().unwrap());
+        if a.audio && !a.quiet {
+            // With real audio, say now and then how loud the input is: silence
+            // from the modem then means "nothing heard", not "nothing working".
+            level_sum += rx.iter().map(|v| (v * v) as f64).sum::<f64>();
+            level_n += rx.len() as u64;
+            if st.seconds() >= level_next {
+                let db = 10.0 * (level_sum / level_n.max(1) as f64 + 1e-12).log10();
+                eprintln!(
+                    "{name}: {:8.2}s  input level {:5.1} dB relative to full scale",
+                    st.seconds(),
+                    db
+                );
+                (level_sum, level_n, level_next) = (0.0, 0, level_next + 5.0);
+            }
         }
         if let Some((events, _)) = &port {
             loop {
@@ -233,11 +324,25 @@ fn main() -> std::io::Result<()> {
         if (a.role == Role::Send && st.finished()) || st.seconds() > a.max_seconds {
             break;
         }
-        for (b, v) in bytes.chunks_exact_mut(4).zip(&tx) {
-            b.copy_from_slice(&v.to_le_bytes());
+        if a.audio && a.role == Role::Recv && st.finished() {
+            // Nothing closes a sound card when the sender is done, so stop a
+            // while after the final packet, having answered any repeats of it.
+            let t = *finished_at.get_or_insert(st.seconds());
+            if st.seconds() - t > a.linger {
+                break;
+            }
         }
-        if sock.write_all(&bytes).is_err() {
+        if !io.write(&tx) {
             break;
+        }
+    }
+    #[cfg(feature = "soundcard")]
+    if let Io::Card(card) = &io {
+        if card.underruns() > 0 {
+            eprintln!(
+                "{name}: audio output ran dry for {} samples",
+                card.underruns()
+            );
         }
     }
     sink.flush()?;

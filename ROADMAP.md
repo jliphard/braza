@@ -34,11 +34,11 @@ Done: several channel realisations, ladder spacing, capacity gap, code rate (fix
 
 A sample-level test modem exists in Python (`sim/modem.py`), and as two Rust programs that talk through a simulated channel (`modem/`). Both give about two-thirds of the link-level gains.
 
-Done in the Rust modem: frame detection, tone-burst acknowledgements that can be lost, noise measurement, speed adaptation, Chase combining, incremental redundancy, and a local data port.
+Done in the Rust modem: frame detection, tone-burst acknowledgements that can be lost, noise measurement, speed adaptation, Chase combining, incremental redundancy, a local data port, and sound-card audio through the default speaker and microphone.
 
 Still to do:
 
-- A sound-card audio backend, then a virtual audio cable, then two radios into dummy loads.
+- Device selection and transmit keying, then two computers, a virtual audio cable with the channel simulator, and two radios into dummy loads.
 - Tolerance for carrier-frequency and sample-rate error.
 - Station identification, connection setup, and data in both directions.
 - A turbo or LDPC code in place of the convolutional code.

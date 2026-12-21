@@ -8,7 +8,7 @@ This is a test bed for hybrid ARQ, of our own design. It is not compatible with 
 
 | Folder | What it is |
 |---|---|
-| `core` | Library: the waveform, the code, framing, the station logic and the channel model. No dependencies. |
+| `core` | Library: the waveform, the code, framing, the station logic, the channel model and sample-rate conversion. No dependencies. |
 | `modem` | `braza-modem`, one station. |
 | `channel` | `braza-channel`, the simulated channel that connects two stations. |
 
@@ -52,7 +52,19 @@ Change the conditions:
 | `--seed` | Selects the fading and noise sequences | 1 |
 | `--margin` | Receiver's safety margin in dB | +2, −2 or −3 by mode |
 
-To run the three programs yourself, or to feed data through a local port, see section 6 of the interface specification.
+To run the three programs yourself, or to feed data through a local port, see section 7 of the interface specification.
+
+## Through the speaker and microphone
+
+The same two modems can talk through the air in the room, sharing the computer's speaker and microphone:
+
+```
+./run_acoustic.sh ../LICENSE
+```
+
+This builds the modem with sound-card support, which brings in one outside library (cpal), then plays and listens in real time. Turn the speaker to a moderate volume. You will hear five-second bursts of hiss with a chirp at each end. The first run asks for permission to use the microphone.
+
+Each modem prints the input level every five seconds, so silence in the log means nothing was heard, not that nothing is running. A room does not fade, but it echoes for longer than the modem's guard interval, and voices and music land in the same band. Expect the lower and middle speed levels. Start with a short file.
 
 ## Tests
 
@@ -68,14 +80,14 @@ A 40,000-byte file, two paths 1 ms apart, margins tuned for each mode:
 
 | Mean SNR, Doppler spread | Discard | Chase | Incremental redundancy |
 |---|---|---|---|
-| 0 dB, 0.2 Hz | 186 bit/s | 293 bit/s (+58%) | 291 bit/s (+56%) |
-| 6 dB, 0.2 Hz | 493 bit/s | 671 bit/s (+36%) | 727 bit/s (+47%) |
+| 0 dB, 0.2 Hz | 172 bit/s | 290 bit/s (+69%) | 266 bit/s (+55%) |
+| 6 dB, 0.2 Hz | 451 bit/s | 671 bit/s (+49%) | 754 bit/s (+67%) |
 
 Every transfer in every test delivered a byte-identical file. The combining modes also tolerate a badly chosen margin far better than the baseline does.
 
 ## Limits
 
-- The audio stream is a socket to the simulator. A sound-card backend comes next.
+- Sound-card audio uses the default input and output devices at whatever rate they run. There is no device selection and no transmit keying for a radio yet.
 - Carrier frequency and sample rate are assumed exact.
 - One direction of data per session, and no station identification.
 - The code is a convolutional code. A turbo or LDPC code would shift every threshold down.

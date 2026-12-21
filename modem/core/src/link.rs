@@ -25,6 +25,10 @@ pub const ACK_TIMEOUT: u64 = 12_000;
 /// correlation within this many samples as the start of the chirp.
 const PEAK_SEARCH: u64 = 48;
 const SCAN_STEP: u64 = 2;
+/// Receiver's extra margin, learned from results: steps in dB and the ceiling.
+const BACKOFF_UP: f32 = 1.0;
+const BACKOFF_DOWN: f32 = 0.25;
+const BACKOFF_MAX: f32 = 10.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
@@ -117,6 +121,7 @@ pub struct Station {
     cur: Option<RxPacket>,
     delivered_pkt: Option<u8>,
     expected: u32,
+    backoff_db: f32,
     out: Vec<u8>,
     ended: bool,
     log: Vec<String>,
@@ -149,6 +154,7 @@ impl Station {
             cur: None,
             delivered_pkt: None,
             expected: 0,
+            backoff_db: 0.0,
             out: Vec::new(),
             ended: false,
             log: Vec::new(),
@@ -449,7 +455,18 @@ impl Station {
                         return;
                     }
                     let (accepted, snr) = self.receive(start, hdr, nsym);
-                    let level = frame::select(snr, self.cfg.margin_db);
+                    // The measured SNR does not always predict what decodes: a
+                    // steady echo, for one, repeats identically and is not helped
+                    // by repeats. So also learn from results. A packet still
+                    // failing on its third transmission or later raises the
+                    // margin by 1 dB; one that succeeds within two lowers it
+                    // again by a quarter.
+                    if !accepted && hdr.txn >= 2 {
+                        self.backoff_db = (self.backoff_db + BACKOFF_UP).min(BACKOFF_MAX);
+                    } else if accepted && hdr.txn <= 1 {
+                        self.backoff_db = (self.backoff_db - BACKOFF_DOWN).max(0.0);
+                    }
+                    let level = frame::select(snr, self.cfg.margin_db + self.backoff_db);
                     self.note(format!(
                         "recv  packet {:2} level {:2} transmission {}  SNR {:5.1} dB  {}  ask level {}",
                         hdr.pkt, hdr.level, hdr.txn, snr, if accepted { "ok    " } else { "failed" }, level

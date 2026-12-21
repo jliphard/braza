@@ -4,7 +4,7 @@ Version 1, experimental. This document describes how other programs connect to t
 
 The modem has three interfaces:
 
-1. An audio stream, which carries the signal to and from a radio. For now the only implementation is a network stream to the channel simulator.
+1. An audio stream, which carries the signal to and from a radio. There are two implementations: a network stream to the channel simulator, and the computer's sound devices.
 2. A data port, which carries user bytes to and from a client program.
 3. A command line.
 
@@ -64,7 +64,29 @@ Because both modems count time in samples received, results are identical at any
 
 What station A transmits reaches station B as the sum of two paths, the second delayed by `--delay-ms`. Each path is multiplied by its own complex gain that varies with a Gaussian Doppler spectrum of two-sigma width `--doppler`, with mean power one half. White Gaussian noise is then added at the level set by `--snr`. Both directions fade identically and have independent noise. `--doppler 0` gives a single steady path.
 
-## 3. Data port
+## 3. Sound card
+
+With `--audio` a modem uses the computer's default input and output devices in place of the channel simulator. This needs a build with sound-card support:
+
+```
+cargo build --release -p braza-modem --features soundcard
+```
+
+The feature adds one outside library, cpal. The default build has none.
+
+- The modem opens each device at the device's own default rate and format, and converts to and from 8000 samples per second itself. The two devices may run at different rates.
+- It takes the first channel of the input and plays the same signal on every channel of the output.
+- Output level is the modem's usual 0.1 root-mean-square of full scale; set the loudness with the system volume.
+- About 150 ms of audio is kept queued for output so that a late block leaves no gap inside a frame.
+- Time is paced by the input device. When the output queue grows past 400 ms, silent blocks are dropped; this absorbs a difference between the two devices' clocks.
+
+Two modems on one computer may share the same speaker and microphone. Each hears everything, including itself. That is safe because the sender reacts only to downward chirps and the receiver only to upward ones.
+
+A receiving modem cannot tell when the other station has gone, so with `--audio` it exits `--linger` seconds after the final packet arrives (8 by default), answering any repeat of it in the meantime.
+
+Unless `--quiet` is given, a modem using `--audio` prints its input level every 5 seconds, in dB relative to full scale.
+
+## 4. Data port
 
 With `--data-port PORT` a modem listens on 127.0.0.1:PORT for client connections. The port carries raw user bytes with no framing, in one direction only.
 
@@ -82,9 +104,9 @@ Receiving modem:
 
 Without `--data-port`, a sending modem takes its data from `--send FILE` or `--text STRING` and a receiving modem writes to `--recv FILE` or to standard output.
 
-## 4. Command line
+## 5. Command line
 
-### 4.1 braza-modem
+### 5.1 braza-modem
 
 ```
 braza-modem --role send|recv [options]
@@ -93,7 +115,7 @@ braza-modem --role send|recv [options]
 | Option | Applies to | Meaning | Default |
 |---|---|---|---|
 | `--role send\|recv` | both | Which end of the link this station is. Required. | |
-| `--channel HOST:PORT` | both | Audio stream to connect to. | 127.0.0.1:7355 |
+| `--channel HOST:PORT` | both | Channel simulator to connect to. | 127.0.0.1:7355 |
 | `--station N` | both | Station number for the audio stream, 0 or 1. | 0 for send, 1 for recv |
 | `--mode discard\|chase\|ir` | both | Sender: how repeats are sent. Receiver: only selects the default margin; it follows the mode in each frame header. | ir |
 | `--margin DB` | recv | Safety margin when choosing the next speed level. | +2, −2 or −3 by mode |
@@ -101,13 +123,15 @@ braza-modem --role send|recv [options]
 | `--send FILE` | send | File to send. | |
 | `--text STRING` | send | Text to send. | |
 | `--recv FILE` | recv | Where to write received bytes. | standard output |
-| `--data-port PORT` | both | Use the data port of section 3. | off |
+| `--audio` | both | Use the default sound devices instead of the channel simulator (section 3). | off |
+| `--linger S` | recv | With `--audio`: seconds to keep answering after the final packet. | 8 |
+| `--data-port PORT` | both | Use the data port of section 4. | off |
 | `--max-seconds S` | both | Stop after this much audio. | no limit |
 | `--quiet` | both | Print only the summary. | off |
 
-The sending modem exits when the transfer is complete. The receiving modem exits when its audio stream closes.
+The sending modem exits when the transfer is complete. The receiving modem exits when its audio stream closes or, with `--audio`, after the linger time.
 
-### 4.2 braza-channel
+### 5.2 braza-channel
 
 ```
 braza-channel [options]
@@ -123,7 +147,7 @@ braza-channel [options]
 | `--realtime` | Run at the speed of real audio. | off |
 | `--quiet` | Print nothing. | off |
 
-### 4.3 Output
+### 5.3 Output
 
 Both programs write messages to standard error. Standard output carries only received data.
 
@@ -144,7 +168,7 @@ send: 40000 bytes in 450.7 s = 710 bit/s; 36 packets (30 needed a repeat), 103 t
 
 Exit status is 0 on normal exit, 2 for a bad command line, and non-zero if a file or connection could not be opened.
 
-## 5. Library
+## 6. Library
 
 `braza-core` exposes the station as a library for programs that supply their own audio, such as a sound-card front end.
 
@@ -174,7 +198,7 @@ station.process(&heard, &mut to_transmit);
 
 The station keeps all its timing in samples processed. The caller only has to keep the two audio directions in step: `tx` from one call is transmitted while the `rx` for the next call is being heard.
 
-## 6. Examples
+## 7. Examples
 
 Send a file through a fading channel and check it arrived:
 
@@ -191,6 +215,12 @@ cargo run --release -p braza-modem   -- --role recv --recv out.txt
 cargo run --release -p braza-modem   -- --role send --send myfile.txt
 ```
 
+Through the speaker and microphone of one computer:
+
+```
+./run_acoustic.sh ../LICENSE
+```
+
 Through the data ports, with `nc` as the client:
 
 ```
@@ -201,9 +231,9 @@ nc 127.0.0.1 7401                      # prints what arrives
 echo "hello over HF" | nc 127.0.0.1 7400
 ```
 
-## 7. Planned
+## 8. Planned
 
-- An audio backend for sound cards, so the same modem drives a real radio or a virtual audio cable.
+- Choosing the sound devices by name, so the modem can drive a radio's audio interface or a virtual audio cable.
 - Transmit keying (push-to-talk) for a radio.
 - Data in both directions on the data port.
 - A control port for status and settings while running.

@@ -4,7 +4,8 @@
 //! `rng`, `cplx`, `fft` (small utilities), `fec` (convolutional code, Viterbi,
 //! checksums), `ofdm` (the data waveform), `sync` (chirp preambles), `ack`
 //! (acknowledgement bursts), `frame` (headers, packets, speed levels),
-//! `channel` (the two-path fading model) and `link` (the station logic).
+//! `channel` (the two-path fading model), `link` (the station logic) and
+//! `resample` (conversion to and from a sound card's sample rate).
 
 // Style lints left off on purpose: the plain forms compile on older toolchains.
 #![allow(
@@ -22,6 +23,7 @@ pub mod fft;
 pub mod frame;
 pub mod link;
 pub mod ofdm;
+pub mod resample;
 pub mod rng;
 pub mod sync;
 

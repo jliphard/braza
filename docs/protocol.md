@@ -262,7 +262,7 @@ Receiver:
 - Answer every transmission whose header verifies.
 - If the packet number is the one just delivered, answer "accepted" without decoding again. This covers a lost acknowledgement.
 - Start afresh, forgetting stored soft values, whenever the packet number or level changes.
-- Ask for the highest level whose threshold plus a margin is at or below the SNR measured on the transmission just received. The margin is the receiver's choice. The reference uses +2 dB for discard, −2 dB for Chase and −3 dB for incremental redundancy.
+- Ask for the highest level whose threshold plus a margin is at or below the SNR measured on the transmission just received. The margin is the receiver's choice. The reference starts from +2 dB for discard, −2 dB for Chase and −3 dB for incremental redundancy, and then learns from results: each transmission of a packet that fails as the third or later adds 1 dB, up to 10 dB, and each packet accepted within two transmissions takes 0.25 dB back off.
 
 ## 14. Notes for receivers
 
@@ -271,7 +271,7 @@ These describe the reference receiver. Other designs are free to differ.
 - Chirp detection correlates the input with the complex chirp and divides by the input's energy. It declares a chirp above 0.04 and takes the strongest value in the next 6 ms as its start.
 - Each symbol's FFT starts 24 samples (3 ms) before the body, inside the cyclic prefix, and the resulting phase slope is removed. This tolerates a late timing estimate and a path that arrives earlier than the one detected.
 - The channel is estimated at the pilots, averaged over three symbols, and interpolated linearly across frequency. This limits usable delay spread to about 4 ms.
-- Noise is measured in bins 96 to 120 (3000 to 3750 Hz), above the signal.
+- Noise is measured two ways and the larger value is used: in bins 96 to 120 (3000 to 3750 Hz), above the signal, and from how far each pilot sits from its three-symbol average. The second sees interference inside the band, such as echoes longer than the cyclic prefix.
 - SNR is reported as the SNR that would give the same average capacity over all data cells, divided by 1.574 to refer it to 3 kHz.
 - Acknowledgement tones are detected by energy alone. The message with the largest total energy over its eight tones wins if it has at least 1.5 times the energy of the runner-up.
 

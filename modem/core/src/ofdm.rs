@@ -221,8 +221,11 @@ impl Ofdm {
     }
 
     /// Channel estimate for every carrier of every symbol: pilots averaged over
-    /// three symbols, then interpolated linearly across frequency.
-    fn estimate(&self, y: &[C], nsym: usize) -> Vec<C> {
+    /// three symbols, then interpolated linearly across frequency. Also returns
+    /// the noise power per carrier implied by how far each pilot sits from its
+    /// three-symbol average, which, unlike the out-of-band measurement, sees
+    /// in-band interference such as echoes longer than the cyclic prefix.
+    fn estimate(&self, y: &[C], nsym: usize) -> (Vec<C>, f32) {
         let mut hp = vec![C::ZERO; nsym * NPIL];
         for s in 0..nsym {
             for p in 0..NPIL {
@@ -231,11 +234,15 @@ impl Ofdm {
         }
         let mut h = vec![C::ZERO; nsym * NUSED];
         let mut sm = [C::ZERO; NPIL];
+        let mut resid = 0.0f64;
         for s in 0..nsym {
             let a = s.saturating_sub(1);
             let b = (s + 1).min(nsym - 1);
             for p in 0..NPIL {
                 sm[p] = (hp[a * NPIL + p] + hp[s * NPIL + p] + hp[b * NPIL + p]).scale(1.0 / 3.0);
+                if s > 0 && s + 1 < nsym {
+                    resid += (hp[s * NPIL + p] - sm[p]).norm_sqr() as f64;
+                }
             }
             for c in 0..NUSED {
                 let i = (c / PILOT_STEP).min(NPIL - 2);
@@ -243,7 +250,9 @@ impl Ofdm {
                 h[s * NUSED + c] = sm[i].scale(1.0 - f) + sm[i + 1].scale(f);
             }
         }
-        h
+        // A pilot minus the mean of itself and two neighbours has 2/3 of the noise power.
+        let noise = 1.5 * resid / ((nsym.max(3) - 2) * NPIL) as f64;
+        (h, noise as f32)
     }
 
     fn demap(z: C, w: f32, bps: usize, out: &mut Vec<f32>) {
@@ -272,9 +281,9 @@ impl Ofdm {
 
     /// Demodulates only the header, from the first `HDR_SYMS` symbols.
     pub fn header(&self, s: &[f32]) -> Vec<f32> {
-        let (y, noise) = self.grid(s, HDR_SYMS);
-        let h = self.estimate(&y, HDR_SYMS);
-        self.header_soft(&y, &h, noise)
+        let (y, out_of_band) = self.grid(s, HDR_SYMS);
+        let (h, in_band) = self.estimate(&y, HDR_SYMS);
+        self.header_soft(&y, &h, out_of_band.max(in_band))
     }
 
     fn header_soft(&self, y: &[C], h: &[C], noise: f32) -> Vec<f32> {
@@ -292,8 +301,9 @@ impl Ofdm {
 
     /// Demodulates a whole transmission of `nsym` symbols.
     pub fn demodulate(&mut self, s: &[f32], nsym: usize, bps: usize) -> Soft {
-        let (y, noise) = self.grid(s, nsym);
-        let h = self.estimate(&y, nsym);
+        let (y, out_of_band) = self.grid(s, nsym);
+        let (h, in_band) = self.estimate(&y, nsym);
+        let noise = out_of_band.max(in_band);
         let header = self.header_soft(&y, &h, noise);
         let lay = self.layout(nsym, bps);
         let (pay_cells, perm) = (lay.pay_cells.clone(), lay.perm.clone());

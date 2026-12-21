@@ -120,7 +120,7 @@ The pattern matches the model: the gain peaks near 0.1 Hz and is larger at low S
 
 ## Two modems on one computer
 
-The [`modem`](modem) folder holds the same design as three Rust programs: two stations and a simulated channel between them, exchanging audio over local sockets. Each station finds frames with a chirp preamble, acknowledges with tone bursts, measures the noise itself, and shares nothing with the other except what crosses the channel.
+The [`modem`](modem) folder holds the same design as three Rust programs: two stations and a simulated channel between them, exchanging audio over local sockets. Each station finds frames with a chirp preamble, acknowledges with tone bursts, measures the noise itself, and shares nothing with the other except what crosses the channel. The two can also talk through the room, using the computer's speaker and microphone (`./run_acoustic.sh`).
 
 ```
 cd modem
@@ -131,8 +131,8 @@ A 40,000-byte file at 0.2 Hz Doppler spread, margins tuned for each mode:
 
 | Mean SNR | Discard | Chase | Incremental redundancy |
 |---|---|---|---|
-| 0 dB | 186 bit/s | 293 bit/s (+58%) | 291 bit/s (+56%) |
-| 6 dB | 493 bit/s | 671 bit/s (+36%) | 727 bit/s (+47%) |
+| 0 dB | 172 bit/s | 290 bit/s (+69%) | 266 bit/s (+55%) |
+| 6 dB | 451 bit/s | 671 bit/s (+49%) | 754 bit/s (+67%) |
 
 Every transfer delivered a byte-identical file. [docs/protocol.md](docs/protocol.md) specifies what the modem transmits, and [docs/interface.md](docs/interface.md) how to connect to it.
 

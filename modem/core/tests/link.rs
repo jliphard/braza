@@ -49,7 +49,7 @@ fn transfer(
 #[test]
 fn clean_channel_delivers_at_top_speed() {
     let (sent, got, secs) = transfer(Mode::Ir, -3.0, 30.0, 0.0, 20_000);
-    assert_eq!(sent, got);
+    assert!(sent == got);
     assert!(secs < 80.0, "took {secs} s");
 }
 
@@ -57,7 +57,12 @@ fn clean_channel_delivers_at_top_speed() {
 fn every_mode_delivers_through_fading() {
     for (mode, margin) in [(Mode::Discard, 2.0), (Mode::Chase, -2.0), (Mode::Ir, -3.0)] {
         let (sent, got, secs) = transfer(mode, margin, 6.0, 0.5, 12_000);
-        assert_eq!(sent, got, "{mode:?}");
+        assert!(
+            sent == got,
+            "{mode:?}: {} of {} bytes",
+            got.len(),
+            sent.len()
+        );
         assert!(secs < 600.0, "{mode:?} took {secs} s");
     }
 }
@@ -65,5 +70,5 @@ fn every_mode_delivers_through_fading() {
 #[test]
 fn weak_signal_still_delivers() {
     let (sent, got, _) = transfer(Mode::Chase, -2.0, -4.0, 0.2, 1_500);
-    assert_eq!(sent, got);
+    assert!(sent == got);
 }
