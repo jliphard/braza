@@ -1,6 +1,6 @@
 # Braza
 
-Hybrid ARQ for adaptive HF data links.
+Hybrid automatic repeat request (hybrid ARQ) for adaptive HF data links.
 
 Braza asks one question: how much faster does an adaptive HF data link get if the receiver stops throwing away frames that fail to decode? The answer from simulation is about 50% in the median and about 80% in ordinary slow fading. This repository holds the analysis and the simulator behind those numbers.
 
@@ -16,7 +16,7 @@ Simulation only. There is no modem code here and nothing has been tested on the 
 
 On HF, the ionosphere changes on a timescale of about a second. A data frame lasts about five seconds, and the signal-to-noise report that picks the next speed level arrives after the channel it describes has gone. The sender is always choosing a speed for conditions that have already passed.
 
-A link can protect itself by running slower than the measured channel allows (a safety margin) and by resending any frame that fails. Both cost throughput. Hybrid ARQ replaces them with a cheaper mechanism: the receiver keeps the soft values of a failed frame and combines them with what comes next. That can be a plain resend (Chase combining), or extra parity bits that were computed but not sent the first time (incremental redundancy). With either, a failed frame is no longer wasted, so the link can afford to pick speeds aggressively.
+A link can protect itself by running slower than the measured channel allows (a safety margin) and by resending any frame that fails. The second is [automatic repeat request](https://en.wikipedia.org/wiki/Automatic_repeat_request), or ARQ: the receiver checks each frame against a checksum and asks again for any that fail. Both protections cost throughput. Hybrid ARQ keeps the repeat request and stops wasting the failed frame: the receiver keeps its soft values, meaning its confidence in each bit, and combines them with what comes next. That can be a plain resend (Chase combining), or extra parity bits that were computed but not sent the first time (incremental redundancy). With either, a failed frame is no longer wasted, so the link can afford to pick speeds aggressively.
 
 ## What the simulation says
 
@@ -43,6 +43,7 @@ Across the whole grid (two bandwidths, eight Doppler spreads, six SNRs):
 - The gain is largest at low SNR, where every decibel of margin costs the most throughput.
 - With combining, the best margin turns negative: choose a level the channel probably can't carry, expect the first transmission to fail, and finish it with the next one.
 - The gain disappears when the link is already at its top speed.
+- The result holds across channel realisations, ladder spacings and the standard ITU-R F.1487 mid-latitude channels. The combining gains barely move. The incremental-redundancy gain depends on the code rate: with a rate that rises from 1/3 to 5/6 along the ladder, as in real modems, its median goes from 47% to 55%.
 
 ## How far to trust it
 
@@ -51,8 +52,9 @@ The simulator is a link-level abstraction of a generic adaptive link, not a mode
 - The speed ladder is our own construction: levels 2 dB apart, each at a fixed gap from channel capacity.
 - Frames decode by a mutual-information rule, calibrated so every level decodes at its threshold on a non-fading channel.
 - The channel is two paths 1 ms apart with Gaussian noise only. ACKs never fail. Turnaround is a flat 1 s.
-- Every scheme may jump to any speed level in one step, and parity accumulation is idealised. Both make the incremental-redundancy numbers an upper bound.
-- Each grid point is one 20,000 s channel realisation, so expect a few percent of noise.
+- Parity accumulation is idealised, which makes the incremental-redundancy numbers an upper bound.
+- Every level is assumed to use a rate-1/2 code. The incremental-redundancy figure depends on this more than on anything else.
+- Each grid point is one 20,000 s channel realisation. Across five realisations the median gains move by about 2 points.
 
 See [docs/report.md](docs/report.md) for the short technical report and [sim/README.md](sim/README.md) for the full model.
 
@@ -63,7 +65,7 @@ pip install numpy
 python3 sim/braza_sim.py
 ```
 
-This takes about a minute on two cores and writes `sim/results.json`.
+This takes about a minute on two cores and writes `sim/results.json`. `python3 sim/sensitivity.py` runs the sensitivity cases and the ITU channels in about three minutes.
 
 ## Relationship to VARA
 

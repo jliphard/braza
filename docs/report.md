@@ -8,7 +8,103 @@ An adaptive HF data link chooses its speed from feedback that is older than the 
 
 Keeping failed frames and combining them with the next transmission recovers most of that cost. In simulation, incremental redundancy raises throughput by a median of 47%, and by 77% at Doppler spreads of 0.1 to 0.2 Hz. Combining plain resends gains 28%, or 11% with no change to how speeds are chosen.
 
-These figures come from a link-level model of a generic adaptive link. They are an upper bound, not measurements of any modem.
+These figures come from a link-level model of a generic adaptive link. They are an upper bound, not measurements of any modem. The combining figures hold across the assumptions tested. The incremental-redundancy figure depends on the code rate: with a rate that rises along the speed ladder, as in real modems, its median is 55%.
+
+## The ionosphere as a radio channel
+
+HF radio reaches beyond the horizon because the upper atmosphere is a plasma that bends radio waves back to the ground. Every property of the channel in this report follows from how that plasma forms, moves and decays.
+
+### Layers
+
+Solar extreme-ultraviolet and X-ray radiation ionises the thin air above 60 km. Free electrons then recombine at a rate set by the local gas density. Production peaks where the radiation is still strong and the gas is dense enough to absorb it, which gives distinct layers.
+
+| Layer | Height (km) | Electron density (per m³) | Plasma frequency | Behaviour |
+| --- | --- | --- | --- | --- |
+| D | 60 to 90 | 10⁸ to 10¹⁰ | Below 1 MHz | Daytime only. Absorbs; does not reflect HF. |
+| E | 90 to 150 | About 10¹¹ by day | About 3 MHz | Follows the sun closely. Nearly gone at night. |
+| F1 | 150 to 220 | 2 to 5 × 10¹¹ | 4 to 6 MHz | Daytime only. Merges into F2 at night. |
+| F2 | 220 to 400 and above | 10¹¹ at night to 2 × 10¹² by day | 3 to 13 MHz | Persists all night. Carries most long-distance HF. |
+
+The lower layers vanish after sunset because recombination is fast where the air is dense. The F2 layer survives because the gas at 300 km is thin enough that electrons last for hours.
+
+### Refraction and the usable band
+
+A plasma has a natural oscillation frequency set by its electron density N:
+
+    f_p = (1 / 2π) √(N e² / ε₀ m) ≈ 9 √N Hz, with N per m³.
+
+Ignoring the magnetic field and collisions, the refractive index for a wave of frequency f is n² = 1 − (f_p / f)². A wave sent straight up slows as the density rises and reflects at the height where f_p equals f. The highest frequency a layer returns at vertical incidence is its critical frequency. For the F2 layer it is called foF2 and is typically 3 to 12 MHz.
+
+A wave that meets the layer obliquely needs less bending to come back down. The secant law gives the limit: a path that strikes the layer at angle φ from the vertical supports frequencies up to foF2 / cos φ. This is the maximum usable frequency, or MUF. For a 3000 km path it is about three times foF2.
+
+The lower limit comes from the D layer. Electrons there are set moving by the wave and collide with neutral molecules before they can re-radiate, which turns signal into heat. This absorption falls roughly as 1 / f², so low frequencies suffer most and only by day. An HF link works in the window between the absorption limit and the MUF, and both edges move through the day.
+
+### Why there are several paths
+
+A signal rarely arrives by one route. The usual routes are:
+
+- One hop and two hops off the F2 layer, which have different lengths.
+- Reflection from the E layer alongside reflection from the F2 layer.
+- A low ray and a high ray from the same layer, the second penetrating deeper before it turns.
+- Two magneto-ionic components. The Earth's magnetic field makes the plasma birefringent, so each ray splits into an ordinary and an extraordinary wave with slightly different paths.
+
+The delays follow from geometry. Over 2000 km with reflection at 300 km, one hop travels about 2090 km and two hops about 2330 km. The 240 km difference is 0.8 ms. At near-vertical incidence each extra hop adds twice the layer height, about 600 km or 2 ms. The magneto-ionic pair differ by far less, usually tens to hundreds of microseconds.
+
+Two paths with delay difference τ_d interfere constructively at some frequencies and destructively at others. The nulls are spaced 1 / τ_d apart, so a 1 ms spread puts a notch every 1 kHz across the passband. That is selective fading.
+
+### Why the channel moves
+
+The reflecting plasma is never still. Three motions matter:
+
+- The layers rise and fall with the sun, fastest at dawn and dusk.
+- Atmospheric gravity waves, launched by weather and auroral heating, ripple through the F layer with periods of 10 to 60 minutes. These are travelling ionospheric disturbances.
+- Small irregularities drift with winds and electric fields. They are weak at mid latitudes and strong near the aurora and, after sunset, near the magnetic equator.
+
+A path whose length changes at v metres per second shifts the carrier by v / λ. At 10 MHz the wavelength is 30 m, so 3 m/s of path change gives 0.1 Hz. Each path has its own shift, and irregularities smear each path into many slightly different ones. The result is a Doppler spread: about 0.1 Hz on a quiet mid-latitude path, about 1 Hz when disturbed, and 10 Hz or more through the auroral zone.
+
+Doppler spread and fading rate are the same thing seen two ways. Paths whose frequencies differ by f_d drift in and out of phase over a time of order 1 / f_d. The notches of selective fading therefore sweep across the passband on that timescale. Rotation of the wave's polarisation by the magnetic field adds slower fades of its own, with periods of seconds to minutes.
+
+The standard description is the Watterson model. It treats each path as a tap with its own delay, a Rayleigh-distributed amplitude and a Gaussian Doppler spectrum. Measurements showed it holds for bandwidths up to about 10 kHz over spans of roughly ten minutes. Its two parameters, delay spread and Doppler spread, are the two numbers in the ITU channel table used later in this report.
+
+### Slower changes
+
+Conditions also change on scales the link cannot average over:
+
+- Day and night. The MUF follows the sun, and D-layer absorption switches on at dawn and off at dusk.
+- Season and the 11-year solar cycle. More solar extreme-ultraviolet means a denser F2 layer and a higher MUF.
+- Solar flares. A burst of X-rays thickens the D layer within minutes and can black out the sunlit hemisphere's lower HF bands for an hour.
+- Geomagnetic storms. They often deplete the mid-latitude F2 layer for a day or more and raise the Doppler spread.
+- Sporadic E. Thin, dense patches near 100 km appear without warning, mostly on summer days, and add a strong extra path.
+
+### Noise
+
+Below about 10 MHz the receiver is not the main source of noise. Lightning from distant storms propagates through the same ionosphere, and man-made noise adds to it. Both are impulsive, arriving as bursts, where the model in this report assumes steady Gaussian noise.
+
+### What this means for a data link
+
+Signal strength at the receiver swings by tens of decibels as paths interfere. The swings are frequency-selective across a 3 kHz channel and change over a time between a tenth of a second and tens of seconds. On an ordinary mid-latitude path that time is a few seconds, which is also the length of a data frame.
+
+## Automatic repeat request
+
+[Automatic repeat request](https://en.wikipedia.org/wiki/Automatic_repeat_request), or ARQ, is how a data link delivers error-free data over a channel that corrupts it. The sender attaches a checksum to every frame. The receiver recomputes the checksum and answers with an acknowledgement if it matches, or a negative acknowledgement if it does not. The sender repeats any frame that was not acknowledged.
+
+Reliability therefore does not depend on frames surviving the channel. It comes from detecting every failure and repeating until the frame gets through. The channel decides only how long that takes.
+
+An HF link through one transceiver cannot send and listen at once. It uses the simplest form, stop-and-wait: send a frame, switch to receive, wait for the answer, then send the next. Every frame costs its own air time plus a turnaround.
+
+Forward error correction is the complementary tool. The sender adds redundant parity bits so the receiver can repair a damaged frame without asking again. The cost is fixed: the parity is sent whether or not it was needed.
+
+Hybrid ARQ uses both, and comes in three strengths:
+
+| Scheme | What the receiver does with a failed frame | What the sender transmits next |
+| --- | --- | --- |
+| Plain hybrid ARQ | Discards it | The same coded frame again |
+| Chase combining | Keeps its soft values and adds the resend to them | The same coded frame again |
+| Incremental redundancy | Keeps its soft values and decodes with the new bits | Parity bits it had computed but not sent |
+
+A soft value is the receiver's confidence in each bit, before any decision is forced. Adding the soft values of two copies adds their signal-to-noise ratios, so two frames that each failed can succeed together. Incremental redundancy goes further. The first transmission carries a lightly protected frame, and each failure buys more protection only when the channel turned out to need it.
+
+A conventional adaptive HF link uses the first row. Modern cellular networks use the third. This report measures what the second and third rows would add on HF.
 
 ## The timing mismatch
 
@@ -93,17 +189,60 @@ Four findings matter for design:
 - The gain comes from choosing speeds aggressively. The best margin is about +1 dB without combining and about −3 dB with it. First-transmission loss rises from about 20% to over 80%, and the second transmission completes the frame.
 - Fast fading still gains. At 2 Hz the incremental-redundancy gain is 28%, more than the scaling argument suggests. The ladder is discrete and a two-path channel offers limited diversity.
 
+## Sensitivity
+
+The result is stable to most of the model's assumptions and sensitive to one, the code rate. These runs use 2300 Hz, Doppler spreads of 0.05 to 1 Hz and mean SNRs of −6 to 12 dB. That is the 20-point part of the grid where the gain is largest, so its medians sit above the whole-grid figures.
+
+Median throughput gain over the baseline:
+
+| Variant | Combine, same margin | Combine, retuned | Incremental redundancy |
+| --- | --- | --- | --- |
+| Base case | 25% | 55% | 76% |
+| Four other channel realisations | 22 to 26% | 49 to 51% | 73 to 74% |
+| Ladder spacing 1, 3 or 4 dB | 21 to 25% | 54 to 55% | 74 to 76% |
+| Capacity gap 6 dB | 21% | 41% | 65% |
+| Capacity gap 11 dB | 29% | 68% | 88% |
+| Code rate 1/3 | 23% | 46% | 54% |
+| Code rate 3/4 | 30% | 109% | 177% |
+| Code rate rising from 1/3 to 3/4 along the ladder | 22% | 58% | 85% |
+| Code rate rising from 1/3 to 5/6 along the ladder | 25% | 60% | 98% |
+| One level per acknowledgement | 22% | 47% | 70% |
+| Two levels per acknowledgement | 24% | 51% | 74% |
+
+The base case is a 2 dB ladder, an 8.5 dB gap, a rate-1/2 code and free level changes.
+
+The code rate matters because it sets how much a frame can lean on its good cells. A rate-3/4 frame has little spare capacity, so a faded stretch sinks it and extra parity rescues it. A rate-1/3 frame has no unsent parity at all, and incremental redundancy reduces to repetition. Real modems use low rates at slow levels and high rates at fast ones. With the rate rising from 1/3 at the slowest level to 5/6 at the fastest, combining is unchanged and incremental redundancy gains 98%. Over the whole grid that case gives 12%, 29% and 55% for the three schemes, against 11%, 28% and 47% in the main results.
+
+Limiting the speed to one level per acknowledgement costs about 6 points. Free level changes are a minor source of optimism.
+
+The ten representative channels of Recommendation ITU-R F.1487, median over the four SNRs:
+
+| Condition | Delay (ms) | Doppler spread (Hz) | Combine, same margin | Combine, retuned | Incremental redundancy |
+| --- | --- | --- | --- | --- | --- |
+| Mid latitude, quiet | 0.5 | 0.1 | 41% | 71% | 94% |
+| Mid latitude, moderate | 1 | 0.5 | 13% | 46% | 65% |
+| Mid latitude, disturbed | 2 | 1 | 9% | 32% | 49% |
+| Mid latitude, disturbed, near vertical incidence | 7 | 1 | 9% | 32% | 48% |
+| Low latitude, quiet | 0.5 | 0.5 | 14% | 49% | 68% |
+| Low latitude, moderate | 2 | 1.5 | 6% | 25% | 40% |
+| Low latitude, disturbed | 6 | 10 | 0% | 9% | 12% |
+| High latitude, quiet | 1 | 0.5 | 13% | 46% | 65% |
+| High latitude, moderate | 3 | 10 | 0% | 9% | 12% |
+| High latitude, disturbed | 7 | 30 | 0% | 9% | 12% |
+
+The gain follows the Doppler spread and barely depends on the delay. At 10 Hz and above a frame spans hundreds of fades and the timing mismatch disappears. The model also leaves out the inter-carrier and inter-symbol interference a real modem suffers on those channels, so the last three rows of each latitude show only that the mismatch is gone.
+
 ## Limits
 
 The percentages are an upper bound, and the shape and ranking of the results are firmer than the numbers.
 
 - The model is link-level. No waveform is modulated or decoded.
-- Every scheme may jump to any speed level in one step. A real protocol moves a few levels per acknowledgement.
+- Speed levels may jump freely in the main grid. Limiting them to one level per acknowledgement lowers the gain only slightly.
 - Parity accumulation is ideal: information from separate transmissions simply adds.
 - Acknowledgements are never lost, and noise is Gaussian with no interference or impulses.
-- The channel is two paths 1 ms apart. Other delay spreads were not run.
-- Each grid point is one channel realisation, so results carry a few percent of noise.
-- The ladder spacing, the capacity gap and the code rate are assumptions. Their sensitivity has not been tested.
+- The main grid uses two paths 1 ms apart. The ITU conditions cover other delays.
+- Each grid point is one channel realisation. Across five realisations the median gains move by about 2 points.
+- The main grid assumes a rate-1/2 code at every level. A rate that rises along the ladder leaves combining unchanged and raises the incremental-redundancy gain.
 
 ## Next steps
 
@@ -112,7 +251,7 @@ Two tracks follow, in order of how much they ask of the other station.
 1. Receiver-side combining needs no change on the air. The receiver keeps a failed frame's soft values, combines them with the resend, and asks for faster levels. It depends on resent frames being bit-identical, which can be checked by recording both off the air.
 2. Incremental redundancy changes the protocol. It needs a new acknowledgement meaning "send more parity", a shared rule for which parity bits go out, and a way for two stations to discover support. It is only possible with the cooperation of a modem's author.
 
-The simulator needs a sample-level modem of our own design, acknowledgement loss, the ITU-R F.1487 channel conditions, and single-step level changes.
+The simulator next needs a sample-level modem of our own design and acknowledgement loss.
 
 Nothing has been tested on the air. Before that happens, the author of VARA should hear what the project is, and tests should run only between consenting stations.
 
@@ -120,4 +259,6 @@ Nothing has been tested on the air. Before that happens, the author of VARA shou
 
 - Jose Alberto Nieto Ros (EA5HVK), *VARA HF Modem Specification*, revision 2.0.0, April 2018, and the author's site, <https://rosmodem.wordpress.com/>.
 - Recommendation ITU-R F.1487, *Testing of HF modems with bandwidths of up to about 12 kHz using ionospheric channel simulators*.
-- Simulator and results: the [`sim`](../sim) folder of this repository.
+- K. Davies, *Ionospheric Radio*, Peter Peregrinus, 1990. Background for the section on the ionosphere.
+- C. C. Watterson, J. R. Juroshek and W. D. Bensema, "Experimental confirmation of an HF channel model", *IEEE Transactions on Communication Technology*, vol. 18, no. 6, 1970.
+- Simulator and results: the [`sim`](../sim) folder of this repository. `braza_sim.py` produces the main grid and `sensitivity.py` the sensitivity runs.

@@ -58,12 +58,20 @@ Every transmission costs its air time plus 1 s for turnaround and the acknowledg
 
 ## Assumptions to know about
 
-- Any scheme may move to any level in one step.
+- Any scheme may move to any level in one step, unless `max_step` is set.
 - Acknowledgements are never lost.
 - Noise is Gaussian. There is no interference and no impulse noise.
 - Parity accumulation is ideal: information from separate transmissions simply adds. Repeated bits add energy instead.
 - One channel realisation per grid point, shared by all schemes at that point.
 - When the mean SNR is above the top level's threshold, every margin gives the same result and the stored margin is meaningless.
+
+## Sensitivity runs
+
+`sensitivity.py` writes `sensitivity.json`. It reruns part of the 2300 Hz grid (Doppler spreads 0.05 to 1 Hz, SNRs -6 to 12 dB) with one assumption changed at a time: the channel seed, the ladder spacing, the capacity gap, the code rate (fixed, or rising from the slowest level to the fastest), and how many levels one acknowledgement may move. The rising-rate case is also run over the whole main grid. It also runs the ten representative channels of Recommendation ITU-R F.1487.
+
+For Doppler spreads above 2 Hz the channel is sampled faster and for a shorter time, so that there are at least ten samples per fade. The model has no inter-carrier or inter-symbol interference, so those channels are easier here than on the air.
+
+Each entry has the fields below plus `kind` (`variant`, `itu` or `grid`) and `name`. [The report](../docs/report.md) tabulates the results.
 
 ## Output fields
 

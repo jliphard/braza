@@ -30,11 +30,12 @@ Track B is only possible with the cooperation of a modem's author.
 
 ## Simulator
 
+Done: several channel realisations, ladder spacing, capacity gap, code rate (fixed and rising along the ladder), single-step level changes, and the ITU-R F.1487 channels. See the report.
+
+Still to do:
+
 - Replace the link-level decoding rule with a sample-level modem and decoder of our own design.
 - Add acknowledgement loss, impulse noise and interference.
-- Run the standard ITU-R F.1487 channel conditions, and several realisations per point.
-- Constrain level changes to single steps per acknowledgement.
-- Test sensitivity to the ladder spacing, the capacity gap and the code rate.
 
 ## Before anything goes on the air
 

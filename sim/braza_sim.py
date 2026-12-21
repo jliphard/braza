@@ -54,40 +54,48 @@ CODE_RATE, MOTHER_RATE = 0.5, 1.0 / 3.0
 # bandwidth (Hz): lowest and highest threshold SNR (dB in 3 kHz)
 LADDERS = {2300: (-14.0, 16.0), 500: (-14.0, 10.0)}
 MARGINS = [-14, -12, -10, -8, -6, -4, -3, -2, -1, 0, 1, 2, 3, 4, 6]
-GAP = 10 ** (GAP_DB / 10)
 
 
-def channel(fd, W, seed):
+def channel(fd, W, seed, tau_d=TAU_D, dur=DUR, dt=DT, nf=NF):
     """Power gain |H(t, f)|^2 with unit mean, shape (time, frequency)."""
-    n = int(DUR / DT)
+    n = int(dur / dt)
     rng = np.random.default_rng(seed)
-    f = np.fft.fftfreq(n, DT)
+    f = np.fft.fftfreq(n, dt)
     S = np.exp(-f ** 2 / (2 * (fd / 2) ** 2))
     hs = []
     for _ in range(2):
         w = rng.standard_normal(n) + 1j * rng.standard_normal(n)
         h = np.fft.ifft(np.sqrt(S) * w)
         hs.append(h / np.sqrt(2 * np.mean(np.abs(h) ** 2)))
-    fr = np.linspace(-W / 2, W / 2, NF)
-    H = hs[0][:, None] + hs[1][:, None] * np.exp(-2j * np.pi * fr[None, :] * TAU_D)
+    fr = np.linspace(-W / 2, W / 2, nf)
+    H = hs[0][:, None] + hs[1][:, None] * np.exp(-2j * np.pi * fr[None, :] * tau_d)
     return np.abs(H) ** 2
 
 
 class Link:
-    def __init__(self, bw, fd, snr_db, seed=1):
+    def __init__(self, bw, fd, snr_db, seed=1, tau_d=TAU_D, step_db=STEP_DB, gap_db=GAP_DB,
+                 code_rate=CODE_RATE, max_step=None, dur=DUR, dt=DT, nf=NF):
         lo, hi = LADDERS[bw]
+        gap = 10 ** (gap_db / 10)
         self.W = float(bw)
-        self.thr = np.arange(lo, hi + 0.01, STEP_DB)
+        self.dur, self.dt = dur, dt
+        self.max_step = max_step                       # levels one ACK can move; None = any
+        self.thr = np.arange(lo, hi + 0.01, step_db)
         self.snr_db = snr_db
         self.c = 3000.0 / self.W                       # SNR in 3 kHz -> SNR per cell
-        self.ireq = np.log2(1 + self.c * 10 ** (self.thr / 10) / GAP)   # bit/s/Hz
-        self.cap = self.ireq / CODE_RATE
-        self.pay = self.ireq * self.W * T_F            # bits per frame
-        self.ucap = CODE_RATE / MOTHER_RATE            # frames of distinct coded bits
+        self.k = gap / self.c
+        self.ireq = np.log2(1 + self.c * 10 ** (self.thr / 10) / gap)   # bit/s/Hz
         self.top = len(self.thr) - 1
-        self.n = int(round(T_F / DT))
-        self.g = channel(fd, self.W, seed)
-        self.x = self.c * 10 ** (snr_db / 10) / GAP    # cell SNR / GAP at unit gain
+        if isinstance(code_rate, (tuple, list)):       # (bottom, top): rises along the ladder
+            rate = np.linspace(code_rate[0], code_rate[1], self.top + 1)
+        else:
+            rate = np.full(self.top + 1, float(code_rate))
+        self.cap = self.ireq / rate
+        self.pay = self.ireq * self.W * T_F            # bits per frame
+        self.ucap = rate / MOTHER_RATE                 # frames of distinct coded bits, per level
+        self.n = int(round(T_F / dt))
+        self.g = channel(fd, self.W, seed, tau_d, dur, dt, nf)
+        self.x = self.c * 10 ** (snr_db / 10) / gap    # cell SNR / gap at unit gain
         info = np.log2(1 + self.x * self.g)
         self.cu = np.concatenate([[0.0], np.cumsum(info.mean(axis=1))])
         self.cs = [np.concatenate([[0.0], np.cumsum(np.minimum(info, cap).mean(axis=1))])
@@ -95,16 +103,19 @@ class Link:
 
     def tx(self, l, t, frac=1.0):
         """Returns (decodable information, receiver's SNR estimate in dB, i0, n)."""
-        i0 = int(t / DT)
+        i0 = int(t / self.dt)
         n = max(1, int(round(frac * self.n)))
         I = (self.cs[l][i0 + n] - self.cs[l][i0]) / n
         iu = (self.cu[i0 + n] - self.cu[i0]) / n
-        snr = 10 * np.log10(max(2 ** iu - 1, 1e-12) * GAP / self.c)
+        snr = 10 * np.log10(max(2 ** iu - 1, 1e-12) * self.k)
         return I, snr, i0, n
 
-    def select(self, snr, M):
+    def select(self, snr, M, prev=None):
         ok = np.nonzero(self.thr + M <= snr)[0]
-        return int(ok[-1]) if len(ok) else 0
+        l = int(ok[-1]) if len(ok) else 0
+        if prev is not None and self.max_step is not None:
+            l = min(max(l, prev - self.max_step), prev + self.max_step)
+        return l
 
     def comb(self, l, acc):
         return np.minimum(np.log2(1 + self.x * acc), self.cap[l]).mean()
@@ -112,7 +123,7 @@ class Link:
     def sim(self, mode, M):
         t, bits, sent, lost = 0.0, 0.0, 0, 0
         l = self.select(self.snr_db, M)
-        while t < DUR - 70:
+        while t < self.dur - 70:
             I, snr, i0, n = self.tx(l, t)
             t += T_F + T_O
             sent += 1
@@ -136,9 +147,9 @@ class Link:
                         q = next((q for q in (0.25, 0.5, 1.0) if q * max(last, 1e-6) >= need), 1.0)
                         I2, snr, _, _ = self.tx(l, t, q)
                         t += q * T_F + LEAD + T_O
-                        fresh = min(q, max(self.ucap - units, 0.0))
+                        fresh = min(q, max(self.ucap[l] - units, 0.0))
                         rep = q - fresh                 # repeated bits: energy adds
-                        iavg = acc / min(units, self.ucap)
+                        iavg = acc / min(units, self.ucap[l])
                         both = min(np.log2(2 ** iavg + 2 ** I2 - 1), self.cap[l])
                         acc += fresh * I2 + rep * max(both - iavg, 0.0)
                         units += q
@@ -146,13 +157,13 @@ class Link:
                         if acc >= self.ireq[l]:
                             bits += self.pay[l]
                             break
-            l = self.select(snr, M)
+            l = self.select(snr, M, l)
         return bits / t, lost / sent
 
 
-def run(args):
+def run(args, **kw):
     bw, fd, snr = args
-    L = Link(bw, fd, snr)
+    L = Link(bw, fd, snr, **kw)
     out = {"bw": bw, "fd": fd, "snr": snr}
     for mode in ("discard", "chase", "ir"):
         res = [(L.sim(mode, M), M) for M in MARGINS]
