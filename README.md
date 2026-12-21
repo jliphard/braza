@@ -6,6 +6,8 @@ Braza asks one question: how much faster does an adaptive HF data link get if th
 
 The motivating case is VARA, the widely used HF modem by EA5HVK. A braza is an old Spanish unit of length equal to two varas.
 
+![A person with arms outstretched: the full span is one braza, about 1.67 m, and each half is one vara, about 0.84 m](docs/braza.svg)
+
 ## Status
 
 Simulation only. There is no modem code here and nothing has been tested on the air.
@@ -52,7 +54,7 @@ The simulator is a link-level abstraction of a generic adaptive link, not a mode
 - Every scheme may jump to any speed level in one step, and parity accumulation is idealised. Both make the incremental-redundancy numbers an upper bound.
 - Each grid point is one 20,000 s channel realisation, so expect a few percent of noise.
 
-See [sim/README.md](sim/README.md) for the full model.
+See [docs/report.md](docs/report.md) for the short technical report and [sim/README.md](sim/README.md) for the full model.
 
 ## Run it
 
