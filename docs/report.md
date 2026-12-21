@@ -8,7 +8,7 @@ An adaptive HF data link chooses its speed from feedback that is older than the 
 
 Keeping failed frames and combining them with the next transmission recovers most of that cost. In simulation, incremental redundancy raises throughput by a median of 47%, and by 77% at Doppler spreads of 0.1 to 0.2 Hz. Combining plain resends gains 28%, or 11% with no change to how speeds are chosen.
 
-These figures come from a link-level model of a generic adaptive link. They are an upper bound, not measurements of any modem. The combining figures hold across the assumptions tested. The incremental-redundancy figure depends on the code rate: with a rate that rises along the speed ladder, as in real modems, its median is 55%.
+These figures come from a link-level model of a generic adaptive link. They are an upper bound, not measurements of any modem. A first sample-level test modem of our own design shows the same pattern at about two-thirds the size: 51%, 38% and 18% at the ten points tested. The combining figures hold across the assumptions tested. The incremental-redundancy figure depends on the code rate: with a rate that rises along the speed ladder, as in real modems, its median is 55%.
 
 ## The ionosphere as a radio channel
 
@@ -232,11 +232,50 @@ The ten representative channels of Recommendation ITU-R F.1487, median over the 
 
 The gain follows the Doppler spread and barely depends on the delay. At 10 Hz and above a frame spans hundreds of fades and the timing mismatch disappears. The model also leaves out the inter-carrier and inter-symbol interference a real modem suffers on those channels, so the last three rows of each latitude show only that the mismatch is gone.
 
+## A first modem
+
+A sample-level modem of our own design reproduces the shape of the link-level results and about two-thirds of their size. It is not compatible with any existing modem. Its job is to replace the decoding rule with a real waveform, a real channel estimate and a real decoder.
+
+| Part | Choice |
+| --- | --- |
+| Waveform | OFDM at complex baseband, 61 carriers 31.25 Hz apart (1.9 kHz), 32 ms symbols, 8 ms cyclic prefix |
+| Pilots | Every fourth carrier, averaged over three symbols and interpolated across frequency |
+| Frame | 125 symbols (5 s), with a 24-bit header at very low rate scattered through it |
+| Code | Rate-1/3 convolutional code, constraint length 7, soft-decision Viterbi decoder |
+| Speed levels | QPSK at rates 1/12 to 5/6 and 16-QAM at rates 1/2 to 5/6: 11 levels |
+| Hybrid ARQ | One stored soft value per bit of the rate-1/3 code; every transmission adds into it |
+
+Each level's threshold was measured on a steady channel as the SNR giving 10% frame loss. The thresholds run from −5.0 dB for the slowest level to 13.0 dB for the fastest.
+
+Throughput gain over the baseline, with two paths 1 ms apart. Each cell gives combine at the same margin, combine retuned, and incremental redundancy:
+
+| Doppler spread (Hz) | Mean SNR 0 dB | Mean SNR 6 dB |
+| --- | --- | --- |
+| 0.05 | 33% / 46% / 53% | 18% / 32% / 59% |
+| 0.1 | 43% / 67% / 75% | 24% / 44% / 65% |
+| 0.2 | 32% / 56% / 63% | 14% / 30% / 48% |
+| 0.5 | 18% / 44% / 44% | 4% / 19% / 31% |
+| 1 | 9% / 28% / 28% | 5% / 6% / 17% |
+
+Median over these ten points, against the link-level model at the same Doppler spreads and SNRs:
+
+| Scheme | Test modem | Link-level model |
+| --- | --- | --- |
+| Combine, same margin | 18% | 30% |
+| Combine, retuned | 38% | 55% |
+| Incremental redundancy | 51% | 76% |
+
+The pattern matches: the gain peaks near 0.1 Hz, falls as the fading speeds up, and is larger at the lower SNR. The best margin again turns negative with combining, by 3 to 6 dB at the peak. The header was lost in under 1% of frames, so failing to identify a frame was not a limit.
+
+The shortfall has not been broken down. Likely causes are the modem's uneven ladder, noise in the channel estimate, a convolutional code that combines less efficiently than the ideal the model assumes, and a fixed schedule for how much parity to send.
+
+Symbol timing, carrier frequency, the noise level and the acknowledgements are still ideal. Each point is one 4,000 s channel realisation.
+
 ## Limits
 
 The percentages are an upper bound, and the shape and ranking of the results are firmer than the numbers.
 
-- The model is link-level. No waveform is modulated or decoded.
+- The main results are link-level. The test modem checks them at ten points only.
 - Speed levels may jump freely in the main grid. Limiting them to one level per acknowledgement lowers the gain only slightly.
 - Parity accumulation is ideal: information from separate transmissions simply adds.
 - Acknowledgements are never lost, and noise is Gaussian with no interference or impulses.
@@ -251,7 +290,7 @@ Two tracks follow, in order of how much they ask of the other station.
 1. Receiver-side combining needs no change on the air. The receiver keeps a failed frame's soft values, combines them with the resend, and asks for faster levels. It depends on resent frames being bit-identical, which can be checked by recording both off the air.
 2. Incremental redundancy changes the protocol. It needs a new acknowledgement meaning "send more parity", a shared rule for which parity bits go out, and a way for two stations to discover support. It is only possible with the cooperation of a modem's author.
 
-The simulator next needs a sample-level modem of our own design and acknowledgement loss.
+The test modem next needs real timing and frequency synchronisation, lost acknowledgements, a stronger code, and a breakdown of why it falls short of the link-level model.
 
 Nothing has been tested on the air. Before that happens, the author of VARA should hear what the project is, and tests should run only between consenting stations.
 
@@ -261,4 +300,4 @@ Nothing has been tested on the air. Before that happens, the author of VARA shou
 - Recommendation ITU-R F.1487, *Testing of HF modems with bandwidths of up to about 12 kHz using ionospheric channel simulators*.
 - K. Davies, *Ionospheric Radio*, Peter Peregrinus, 1990. Background for the section on the ionosphere.
 - C. C. Watterson, J. R. Juroshek and W. D. Bensema, "Experimental confirmation of an HF channel model", *IEEE Transactions on Communication Technology*, vol. 18, no. 6, 1970.
-- Simulator and results: the [`sim`](../sim) folder of this repository. `braza_sim.py` produces the main grid and `sensitivity.py` the sensitivity runs.
+- Simulator and results: the [`sim`](../sim) folder of this repository. `braza_sim.py` produces the main grid, `sensitivity.py` the sensitivity runs, and `modem.py` the test modem.

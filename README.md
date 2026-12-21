@@ -2,7 +2,7 @@
 
 Hybrid automatic repeat request (hybrid ARQ) for adaptive HF data links.
 
-Braza asks one question: how much faster does an adaptive HF data link get if the receiver stops throwing away frames that fail to decode? The answer from simulation is about 50% in the median and about 80% in ordinary slow fading. This repository holds the analysis and the simulator behind those numbers.
+Braza asks one question: how much faster does an adaptive HF data link get if the receiver stops throwing away frames that fail to decode? A link-level simulation says about 50% in the median and about 80% in ordinary slow fading. A first sample-level test modem shows the same pattern at about two-thirds the size. This repository holds the analysis and the simulator behind those numbers.
 
 The motivating case is VARA, the widely used HF modem by EA5HVK. A braza is an old Spanish unit of length equal to two varas.
 
@@ -10,7 +10,7 @@ The motivating case is VARA, the widely used HF modem by EA5HVK. A braza is an o
 
 ## Status
 
-Simulation only. There is no modem code here and nothing has been tested on the air.
+Simulation only. The repository holds a link-level simulator and a small test modem that runs through a simulated channel. Nothing has been tested on the air.
 
 ## Why HF is a hard channel
 
@@ -104,6 +104,20 @@ On the standard ITU-R F.1487 test channels the gain follows the Doppler spread a
 
 At 10 Hz and above a frame spans hundreds of fades and the timing mismatch disappears.
 
+## A first modem
+
+`sim/modem.py` is a small OFDM modem of our own design, simulated sample by sample: 61 carriers in 1.9 kHz, 5 s frames, pilots for channel estimation, a rate-1/3 convolutional code with a soft-decision Viterbi decoder, and 11 speed levels from QPSK rate 1/12 to 16-QAM rate 5/6. It is not compatible with any existing modem. It replaces the link-level decoding rule with a real waveform and a real decoder.
+
+Median gain over ten points (Doppler spread 0.05 to 1 Hz, mean SNR 0 and 6 dB):
+
+| Scheme | Test modem | Link-level model, same points |
+|---|---|---|
+| Combine, same margin | 18% | 30% |
+| Combine, retuned | 38% | 55% |
+| Incremental redundancy | 51% | 76% |
+
+The pattern matches the model: the gain peaks near 0.1 Hz and is larger at low SNR. The size is about two-thirds. The shortfall has not been broken down yet. Symbol timing, carrier frequency and the acknowledgements are still ideal.
+
 ## How far to trust it
 
 The simulator is a link-level abstraction of a generic adaptive link, not a model of any particular modem. Treat the shape and ranking of the results as firmer than the percentages.
@@ -124,7 +138,7 @@ pip install numpy
 python3 sim/braza_sim.py
 ```
 
-This takes about a minute on two cores and writes `sim/results.json`. `python3 sim/sensitivity.py` runs the sensitivity cases and the ITU channels in about three minutes.
+This takes about a minute on two cores and writes `sim/results.json`. `python3 sim/sensitivity.py` runs the sensitivity cases and the ITU channels in about four minutes. `python3 sim/modem.py` runs the test modem in about six; it compiles `sim/viterbi.c` with your C compiler and falls back to a much slower numpy decoder if there is none.
 
 ## Relationship to VARA
 

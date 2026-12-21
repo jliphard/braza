@@ -32,10 +32,15 @@ Track B is only possible with the cooperation of a modem's author.
 
 Done: several channel realisations, ladder spacing, capacity gap, code rate (fixed and rising along the ladder), single-step level changes, and the ITU-R F.1487 channels. See the report.
 
+A first sample-level test modem exists (`sim/modem.py`). It gives about two-thirds of the link-level gains.
+
 Still to do:
 
-- Replace the link-level decoding rule with a sample-level modem and decoder of our own design.
-- Add acknowledgement loss, impulse noise and interference.
+- Find where the modem's shortfall comes from: the ladder, the channel estimate, the code, or the parity schedule.
+- Add timing and frequency synchronisation, and acknowledgements that can be lost.
+- Replace the convolutional code with a turbo or LDPC code.
+- Add impulse noise and interference.
+- Move from complex baseband to real audio, then to two sound cards.
 
 ## Before anything goes on the air
 

@@ -1,0 +1,243 @@
+{
+ "levels": [
+  {
+   "modulation": "QPSK",
+   "rate": 0.08333333333333333,
+   "info_bits": 886,
+   "threshold_db": -5.0
+  },
+  {
+   "modulation": "QPSK",
+   "rate": 0.16666666666666666,
+   "info_bits": 1779,
+   "threshold_db": -2.5
+  },
+  {
+   "modulation": "QPSK",
+   "rate": 0.3333333333333333,
+   "info_bits": 3564,
+   "threshold_db": 0.5
+  },
+  {
+   "modulation": "QPSK",
+   "rate": 0.5,
+   "info_bits": 5349,
+   "threshold_db": 2.5
+  },
+  {
+   "modulation": "QPSK",
+   "rate": 0.6666666666666666,
+   "info_bits": 7134,
+   "threshold_db": 4.5
+  },
+  {
+   "modulation": "QPSK",
+   "rate": 0.75,
+   "info_bits": 8026,
+   "threshold_db": 5.5
+  },
+  {
+   "modulation": "QPSK",
+   "rate": 0.8333333333333334,
+   "info_bits": 8919,
+   "threshold_db": 6.5
+  },
+  {
+   "modulation": "16QAM",
+   "rate": 0.5,
+   "info_bits": 10704,
+   "threshold_db": 9.0
+  },
+  {
+   "modulation": "16QAM",
+   "rate": 0.6666666666666666,
+   "info_bits": 14274,
+   "threshold_db": 11.0
+  },
+  {
+   "modulation": "16QAM",
+   "rate": 0.75,
+   "info_bits": 16059,
+   "threshold_db": 12.0
+  },
+  {
+   "modulation": "16QAM",
+   "rate": 0.8333333333333334,
+   "info_bits": 17844,
+   "threshold_db": 13.0
+  }
+ ],
+ "c_decoder": true,
+ "points": [
+  {
+   "fd": 0.05,
+   "snr": 0,
+   "discard": 211.2345061975232,
+   "discard_M": -1,
+   "discard_loss": 0.2938856015779093,
+   "discard_missed": 0.005917159763313609,
+   "chase": 307.94919779424924,
+   "chase_M": -3,
+   "chase_loss": 0.5507692307692308,
+   "chase_missed": 0.0,
+   "ir": 322.91377137534647,
+   "ir_M": -3,
+   "ir_loss": 0.5714285714285714,
+   "ir_missed": 0.008746355685131196,
+   "chase_same": 279.8970411835295
+  },
+  {
+   "fd": 0.05,
+   "snr": 6,
+   "discard": 489.2323070771742,
+   "discard_M": 2,
+   "discard_loss": 0.15492957746478872,
+   "discard_missed": 0.0,
+   "chase": 646.937395513643,
+   "chase_M": -3,
+   "chase_loss": 0.735593220338983,
+   "chase_missed": 0.0,
+   "ir": 778.5139640269147,
+   "ir_M": -3,
+   "ir_loss": 0.7371428571428571,
+   "ir_missed": 0.0,
+   "chase_same": 579.7363554578229
+  },
+  {
+   "fd": 0.1,
+   "snr": 0,
+   "discard": 185.77413479053016,
+   "discard_M": -1,
+   "discard_loss": 0.32727272727272727,
+   "discard_missed": 0.00202020202020202,
+   "chase": 310.009965618619,
+   "chase_M": -4,
+   "chase_loss": 0.7185185185185186,
+   "chase_missed": 0.003703703703703704,
+   "ir": 326.0311995642877,
+   "ir_M": -4,
+   "ir_loss": 0.7617328519855595,
+   "ir_missed": 0.0,
+   "chase_same": 266.10499787908554
+  },
+  {
+   "fd": 0.1,
+   "snr": 6,
+   "discard": 456.69111959478477,
+   "discard_M": 2,
+   "discard_loss": 0.20994475138121546,
+   "discard_missed": 0.0,
+   "chase": 656.9527629677681,
+   "chase_M": -1,
+   "chase_loss": 0.5648648648648649,
+   "chase_missed": 0.0,
+   "ir": 754.6755976486658,
+   "ir_M": -6,
+   "ir_loss": 0.9256198347107438,
+   "ir_missed": 0.0,
+   "chase_same": 564.4025251391131
+  },
+  {
+   "fd": 0.2,
+   "snr": 0,
+   "discard": 197.8116253498621,
+   "discard_M": -1,
+   "discard_loss": 0.24714828897338403,
+   "discard_missed": 0.0,
+   "chase": 307.9812930669949,
+   "chase_M": -4,
+   "chase_loss": 0.7527675276752768,
+   "chase_missed": 0.0,
+   "ir": 322.18051872162766,
+   "ir_M": -6,
+   "ir_loss": 0.91324200913242,
+   "ir_missed": 0.0,
+   "chase_same": 261.52738904438496
+  },
+  {
+   "fd": 0.2,
+   "snr": 6,
+   "discard": 492.79488204718626,
+   "discard_M": 2,
+   "discard_loss": 0.16725978647686832,
+   "discard_missed": 0.0,
+   "chase": 641.2510916485832,
+   "chase_M": -1,
+   "chase_loss": 0.6440217391304348,
+   "chase_missed": 0.0,
+   "ir": 730.5218203990286,
+   "ir_M": -2,
+   "ir_loss": 0.7506775067750677,
+   "ir_missed": 0.0,
+   "chase_same": 563.0050479808135
+  },
+  {
+   "fd": 0.5,
+   "snr": 0,
+   "discard": 222.25109956017823,
+   "discard_M": -1,
+   "discard_loss": 0.16312056737588654,
+   "discard_missed": 0.0,
+   "chase": 320.45736956359343,
+   "chase_M": -4,
+   "chase_loss": 0.7993311036789298,
+   "chase_missed": 0.0,
+   "ir": 321.1195699956063,
+   "ir_M": -6,
+   "ir_loss": 0.9454545454545454,
+   "ir_missed": 0.0,
+   "chase_same": 262.5594762095189
+  },
+  {
+   "fd": 0.5,
+   "snr": 6,
+   "discard": 557.5832167133204,
+   "discard_M": 2,
+   "discard_loss": 0.0718954248366013,
+   "discard_missed": 0.0,
+   "chase": 665.7429528188793,
+   "chase_M": 0,
+   "chase_loss": 0.4021978021978022,
+   "chase_missed": 0.0,
+   "ir": 728.3947377628547,
+   "ir_M": 0,
+   "ir_loss": 0.41,
+   "ir_missed": 0.0,
+   "chase_same": 578.5288384646201
+  },
+  {
+   "fd": 1.0,
+   "snr": 0,
+   "discard": 248.47635945622008,
+   "discard_M": -1,
+   "discard_loss": 0.08250825082508251,
+   "discard_missed": 0.0,
+   "chase": 317.1306477409069,
+   "chase_M": -4,
+   "chase_loss": 0.8380952380952381,
+   "chase_missed": 0.0,
+   "ir": 318.1367945733745,
+   "ir_M": -3,
+   "ir_loss": 0.5474452554744526,
+   "ir_missed": 0.0,
+   "chase_same": 270.29488204718393
+  },
+  {
+   "fd": 1.0,
+   "snr": 6,
+   "discard": 648.182477009203,
+   "discard_M": 1,
+   "discard_loss": 0.11564625850340136,
+   "discard_missed": 0.0,
+   "chase": 687.5574770092035,
+   "chase_M": 0,
+   "chase_loss": 0.34156378600823045,
+   "chase_missed": 0.0,
+   "ir": 760.9098767776354,
+   "ir_M": 0,
+   "ir_loss": 0.3433395872420263,
+   "ir_missed": 0.0,
+   "chase_same": 682.9460715713785
+  }
+ ]
+}

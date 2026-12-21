@@ -73,6 +73,14 @@ For Doppler spreads above 2 Hz the channel is sampled faster and for a shorter t
 
 Each entry has the fields below plus `kind` (`variant`, `itu` or `grid`) and `name`. [The report](../docs/report.md) tabulates the results.
 
+## Test modem
+
+`modem.py` is a sample-level OFDM modem of our own design, with `viterbi.c` as its decoder. It writes `modem_results.json`. The docstring at the top of `modem.py` gives the design.
+
+It first measures each level's threshold on a steady channel, then runs the `discard`, `chase` and `ir` schemes through the two-path fading channel with the margin tuned as above. `levels` in the output lists each level's modulation, code rate, information bits per frame and measured threshold. `points` has one entry per Doppler spread and SNR, with the same fields as below plus `*_missed`, the share of frames whose header failed.
+
+The decoder is compiled on first use with `cc`. Without a C compiler the numpy decoder in `modem.py` is used and the run takes hours.
+
 ## Output fields
 
 Each entry of `results.json` has the bandwidth `bw` (Hz), Doppler spread `fd` (Hz), mean SNR `snr` (dB in 3 kHz), the throughput of each scheme in bit/s, the chosen margins, and first-transmission loss rates (`*_loss`).
