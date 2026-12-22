@@ -4,11 +4,12 @@
 
 use braza_core::channel::Watterson;
 use braza_core::frame::Mode;
-use braza_core::link::{Config, Role, Station};
+use braza_core::link::{Config, Policy, Role, Station};
 use braza_core::rng::Rng;
 use braza_core::BLOCK;
 
-fn transfer(
+fn transfer_with(
+    policy: Policy,
     mode: Mode,
     margin_db: f32,
     snr_db: f32,
@@ -22,12 +23,14 @@ fn transfer(
         mode,
         margin_db,
         start_level: 2,
+        policy,
     });
     let mut b = Station::new(Config {
         role: Role::Recv,
         mode,
         margin_db,
         start_level: 2,
+        policy,
     });
     a.push_data(&data);
     a.close_input();
@@ -44,6 +47,19 @@ fn transfer(
         got.extend(b.take_data());
     }
     (data, got, a.seconds())
+}
+
+fn transfer(mode: Mode, margin_db: f32, snr_db: f32, doppler_hz: f32, bytes: usize) -> (Vec<u8>, Vec<u8>, f64) {
+    transfer_with(Policy::Fixed, mode, margin_db, snr_db, doppler_hz, bytes)
+}
+
+#[test]
+fn learned_margin_delivers_through_fading() {
+    for (mode, margin) in [(Mode::Discard, 2.0), (Mode::Chase, -2.0), (Mode::Ir, -3.0)] {
+        let (sent, got, secs) = transfer_with(Policy::Auto, mode, margin, 6.0, 0.5, 12_000);
+        assert!(sent == got, "{mode:?}: {} of {} bytes", got.len(), sent.len());
+        assert!(secs < 600.0, "{mode:?} took {secs} s");
+    }
 }
 
 #[test]

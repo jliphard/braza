@@ -277,18 +277,21 @@ The test modem now exists as two separate programs that talk through a third, a 
 
 Each station finds frames by itself with a chirp preamble. Acknowledgements are real tone bursts that can be lost. The receiver measures the noise level instead of being told it. The sender and receiver share no state except what crosses the channel as audio.
 
-A 40,000-byte file, two paths 1 ms apart, 0.2 Hz Doppler spread, with the safety margin tuned for each mode:
+Thirty simulated minutes per figure, over two realisations of the channel, two paths 1 ms apart, 0.2 Hz Doppler spread, with the safety margin tuned for each mode:
 
 | Mean SNR | Discard | Chase | Incremental redundancy |
 | --- | --- | --- | --- |
-| 0 dB | 172 bit/s | 290 bit/s (+69%) | 266 bit/s (+55%) |
-| 6 dB | 451 bit/s | 671 bit/s (+49%) | 754 bit/s (+67%) |
+| 0 dB | 195 bit/s | 311 bit/s (+59%) | 311 bit/s (+59%) |
+| 6 dB | 519 bit/s | 671 bit/s (+29%) | 763 bit/s (+47%) |
+| 12 dB | 1091 bit/s | 1321 bit/s (+21%) | 1509 bit/s (+38%) |
 
-These gains are in line with or above the Python test modem at the same points (56% and 63% at 0 dB, 30% and 48% at 6 dB). The figures moved by up to 10% as the receiver was refined, and the ordering did not. Every transfer delivered a byte-identical file, across Doppler spreads of 0.1 to 1 Hz and several channel realisations.
+The Python test modem gave 56% and 63% at 0 dB and 30% and 48% at 6 dB for Chase and incremental redundancy, so the two agree.
 
-Two things showed up that the earlier models could not show. At 0 dB, 2 to 4% of transmissions drew no acknowledgement, because a deep fade hid the frame or the reply; the link recovered each time. And the combining modes are far less sensitive to the margin. Chase stays within about 10% of its best across a 3 dB range of margins, while the baseline at 6 dB loses about 30% of its throughput when its margin is 2 dB too small.
+An earlier version of this table showed 55% and 67% for incremental redundancy. Those figures came from single file transfers, and from a baseline that repeated a failed frame at the same speed level even when the receiver asked for a lower one. A classical link has no reason to do that, since it keeps nothing from the failed frame. With the baseline following the receiver's request it is 10 to 20% faster at 6 and 12 dB, and the gain at 6 dB falls from 67% to 47%. The measurements are in `modem/results`. Every transfer delivered a byte-identical file, across Doppler spreads of 0.1 to 1 Hz and several channel realisations.
 
-[The protocol specification](protocol.md) defines what the modem transmits and [the interface specification](interface.md) how programs connect to it. The modem can also run through a computer's loudspeaker and microphone. A simulated room showed that plain repeats do not help against a steady echo, which arrives identically every time, so the receiver now also learns its safety margin from results. Carrier frequency and sample rate are still assumed exact.
+Two things showed up that the earlier models could not show. At 0 dB, 2 to 4% of transmissions drew no acknowledgement, because a deep fade hid the frame or the reply; the link recovered each time. And the combining modes are far less sensitive to the margin. Chase stays within about 10% of its best across a 3 dB range of margins, while the baseline at 6 dB loses about 20% of its throughput when its margin is 2 dB too small.
+
+[The protocol specification](protocol.md) defines what the modem transmits and [the interface specification](interface.md) how programs connect to it. The modem can also run through a computer's loudspeaker and microphone. A room is a different channel from HF and is used here only as a bench. In a first test through a real room, with a television playing and default margins, the baseline was twice as fast as either combining mode. With the television off, the same room gave a steady 21 dB and every frame decoded first time at the top level: 2307 bit/s for incremental redundancy and 2321 for discard, the same within one run's noise. So the losses came with the interference, when the measured SNR swung between 12 and 21 dB from one frame to the next, and not from the room alone. The cause is not pinned down: simulated bursts of noise do not reproduce it, and a simulated room with strong echo does, because echo makes the top speed levels less reliable than the measured SNR suggests and plain repeats do not help against an echo that arrives identically every time. For such channels the receiver can steer its margin from results, raising it after each failed first transmission and lowering it slowly after each success. In the simulated room this lifts incremental redundancy from 1930 to 2400 bit/s. On fading channels the same rule costs incremental redundancy up to 9% against a well-chosen fixed margin, so it is an option and not the default. Carrier frequency and sample rate are still assumed exact.
 
 ## Limits
 

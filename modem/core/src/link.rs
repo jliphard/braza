@@ -25,10 +25,27 @@ pub const ACK_TIMEOUT: u64 = 12_000;
 /// correlation within this many samples as the start of the chirp.
 const PEAK_SEARCH: u64 = 48;
 const SCAN_STEP: u64 = 2;
-/// Receiver's extra margin, learned from results: steps in dB and the ceiling.
-const BACKOFF_UP: f32 = 1.0;
+/// Receiver's learned margin: the step up after a failure, in dB, and its limits.
+const MARGIN_UP: f32 = 1.0;
+const MARGIN_MIN: f32 = -8.0;
+const MARGIN_MAX: f32 = 12.0;
+/// Old rule (Policy::Fixed): the step down after a quick success.
 const BACKOFF_DOWN: f32 = 0.25;
-const BACKOFF_MAX: f32 = 10.0;
+
+/// How the receiver sets its safety margin.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Policy {
+    /// The configured margin, raised only by packets that fail three times.
+    Fixed,
+    /// Start at the configured margin and steer it so that a set fraction of
+    /// first transmissions fail: 15% in discard mode and with Chase combining,
+    /// 35% with incremental redundancy. For channels where the measured SNR
+    /// misleads, such as a reverberant room. On fading channels a well-chosen
+    /// fixed margin does better.
+    Auto,
+    /// As `Auto` with a chosen `target`; each failed repeat adds `deep` dB.
+    Loop { target: f32, deep: f32 },
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
@@ -45,6 +62,8 @@ pub struct Config {
     pub margin_db: f32,
     /// Sender only: level of the first packet.
     pub start_level: usize,
+    /// Receiver only: how the margin is adjusted.
+    pub policy: Policy,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -121,6 +140,7 @@ pub struct Station {
     cur: Option<RxPacket>,
     delivered_pkt: Option<u8>,
     expected: u32,
+    margin: f32,
     backoff_db: f32,
     out: Vec<u8>,
     ended: bool,
@@ -131,7 +151,9 @@ pub struct Station {
 impl Station {
     pub fn new(cfg: Config) -> Station {
         let level = cfg.start_level.min(LEVELS.len() - 1);
+        let margin = cfg.margin_db;
         Station {
+            margin,
             cfg,
             ofdm: Ofdm::new(),
             up: Detector::new(true),
@@ -404,6 +426,17 @@ impl Station {
             return;
         }
         p.txn += 1;
+        if self.cfg.mode == Mode::Discard && asked.is_some_and(|a| a != p.level) {
+            // Nothing is kept from a failed frame in this mode, so nothing ties
+            // the repeat to the old level: send the bytes again as a new packet
+            // at the level the receiver now asks for.
+            let p = self.pkt.take().unwrap();
+            for b in p.data.iter().rev() {
+                self.queue.push_front(*b);
+            }
+            self.level = asked.unwrap();
+            return;
+        }
         if p.txn >= MAX_TX {
             // Give up on this packet: put its bytes back and start again lower down.
             let p = self.pkt.take().unwrap();
@@ -454,19 +487,41 @@ impl Station {
                     if self.now < start + len as u64 {
                         return;
                     }
-                    let (accepted, snr) = self.receive(start, hdr, nsym);
-                    // The measured SNR does not always predict what decodes: a
-                    // steady echo, for one, repeats identically and is not helped
-                    // by repeats. So also learn from results. A packet still
-                    // failing on its third transmission or later raises the
-                    // margin by 1 dB; one that succeeds within two lowers it
-                    // again by a quarter.
-                    if !accepted && hdr.txn >= 2 {
-                        self.backoff_db = (self.backoff_db + BACKOFF_UP).min(BACKOFF_MAX);
-                    } else if accepted && hdr.txn <= 1 {
-                        self.backoff_db = (self.backoff_db - BACKOFF_DOWN).max(0.0);
+                    let (accepted, snr, fresh) = self.receive(start, hdr, nsym);
+                    let top = LEVELS.len() - 1;
+                    let policy = match self.cfg.policy {
+                        Policy::Auto => match hdr.mode {
+                            Mode::Discard => Policy::Loop { target: 0.15, deep: 0.0 },
+                            // A Chase repeat that fails is the sign of an echo, which
+                            // repeats cannot cure, so it counts as well.
+                            Mode::Chase => Policy::Loop { target: 0.15, deep: 1.0 },
+                            Mode::Ir => Policy::Loop { target: 0.35, deep: 0.0 },
+                        },
+                        p => p,
+                    };
+                    match policy {
+                        Policy::Auto => unreachable!(),
+                        Policy::Fixed => {
+                            if !accepted && hdr.txn >= 2 {
+                                self.backoff_db = (self.backoff_db + MARGIN_UP).min(10.0);
+                            } else if accepted && hdr.txn <= 1 {
+                                self.backoff_db = (self.backoff_db - BACKOFF_DOWN).max(0.0);
+                            }
+                        }
+                        Policy::Loop { target, deep } => {
+                            if fresh && hdr.txn == 0 {
+                                if !accepted && hdr.level > 0 {
+                                    self.margin += MARGIN_UP;
+                                } else if accepted && hdr.level < top {
+                                    self.margin -= MARGIN_UP * target / (1.0 - target);
+                                }
+                            } else if fresh && !accepted {
+                                self.margin += deep;
+                            }
+                            self.margin = self.margin.clamp(MARGIN_MIN, MARGIN_MAX);
+                        }
                     }
-                    let level = frame::select(snr, self.cfg.margin_db + self.backoff_db);
+                    let level = frame::select(snr, self.margin + self.backoff_db);
                     self.note(format!(
                         "recv  packet {:2} level {:2} transmission {}  SNR {:5.1} dB  {}  ask level {}",
                         hdr.pkt, hdr.level, hdr.txn, snr, if accepted { "ok    " } else { "failed" }, level
@@ -490,13 +545,13 @@ impl Station {
 
     /// Demodulates one transmission, adds it to what is already held for the
     /// packet, and tries to decode. Returns (accepted, SNR estimate).
-    fn receive(&mut self, start: u64, hdr: Header, nsym: usize) -> (bool, f32) {
+    fn receive(&mut self, start: u64, hdr: Header, nsym: usize) -> (bool, f32, bool) {
         self.stats.transmissions += 1;
         let bps = LEVELS[hdr.level].bps;
         let a = (start - self.rx_base) as usize;
         let soft = self.ofdm.demodulate(&self.rx[a..a + nsym * SYM], nsym, bps);
         if self.delivered_pkt == Some(hdr.pkt) {
-            return (true, soft.snr_db); // our earlier acknowledgement was lost
+            return (true, soft.snr_db, false); // our earlier acknowledgement was lost
         }
         let k = frame::info_bits(hdr.level);
         if !matches!(&self.cur, Some(c) if c.pkt == hdr.pkt && c.level == hdr.level) {
@@ -517,7 +572,7 @@ impl Station {
         }
         let bits = viterbi(&cur.soft, k + TAIL);
         let Some((offset, data)) = frame::parse_info(&bits[..k], cur.level, cur.pkt) else {
-            return (false, soft.snr_db);
+            return (false, soft.snr_db, true);
         };
         // Deliver only bytes not delivered before, so a packet the sender rebuilt
         // after losing our acknowledgement cannot duplicate data.
@@ -532,6 +587,6 @@ impl Station {
         }
         self.delivered_pkt = Some(hdr.pkt);
         self.cur = None;
-        (true, soft.snr_db)
+        (true, soft.snr_db, true)
     }
 }

@@ -6,7 +6,7 @@
 //! station must not mistake its own echo for the other station.
 
 use braza_core::frame::Mode;
-use braza_core::link::{Config, Role, Station};
+use braza_core::link::{Config, Policy, Role, Station};
 use braza_core::resample::{Down, Up};
 use braza_core::rng::Rng;
 use braza_core::{BLOCK, FS};
@@ -27,6 +27,7 @@ fn room(rt60_s: f32, direct_to_reverb_db: f32, seed: u64) -> Vec<f32> {
 }
 
 fn transfer(
+    policy: Policy,
     mode: Mode,
     margin_db: f32,
     card_rate: f64,
@@ -40,12 +41,14 @@ fn transfer(
         mode,
         margin_db,
         start_level: 2,
+        policy,
     });
     let mut b = Station::new(Config {
         role: Role::Recv,
         mode,
         margin_db,
         start_level: 2,
+        policy,
     });
     a.push_data(&data);
     a.close_input();
@@ -86,14 +89,15 @@ fn transfer(
 
 #[test]
 fn shared_speaker_and_microphone_in_a_reverberant_room() {
-    for (mode, margin, rate) in [
-        (Mode::Ir, -3.0, 48_000.0),
-        (Mode::Ir, -3.0, 44_100.0),
-        (Mode::Chase, -2.0, 48_000.0),
-        (Mode::Discard, 2.0, 44_100.0),
+    for (policy, mode, margin, rate) in [
+        (Policy::Fixed, Mode::Ir, -3.0, 48_000.0),
+        (Policy::Auto, Mode::Ir, -3.0, 44_100.0),
+        (Policy::Fixed, Mode::Chase, -2.0, 48_000.0),
+        (Policy::Auto, Mode::Chase, -2.0, 48_000.0),
+        (Policy::Auto, Mode::Discard, 2.0, 44_100.0),
     ] {
         {
-            let (sent, got, secs) = transfer(mode, margin, rate, 0.003, 3_000);
+            let (sent, got, secs) = transfer(policy, mode, margin, rate, 0.003, 3_000);
             assert!(
                 sent == got,
                 "{mode:?} at {rate} Hz: {} of {} bytes after {secs:.0} s",
@@ -101,7 +105,7 @@ fn shared_speaker_and_microphone_in_a_reverberant_room() {
                 sent.len()
             );
             eprintln!(
-                "{mode:?} at {rate} Hz: {} bytes in {secs:.0} s = {:.0} bit/s",
+                "{mode:?} {policy:?} at {rate} Hz: {} bytes in {secs:.0} s = {:.0} bit/s",
                 sent.len(),
                 sent.len() as f64 * 8.0 / secs
             );

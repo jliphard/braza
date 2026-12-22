@@ -8,7 +8,7 @@
 mod audio;
 
 use braza_core::frame::{Mode, LEVELS};
-use braza_core::link::{Config, Role, Station};
+use braza_core::link::{Policy, Config, Role, Station};
 use braza_core::{BLOCK, FS};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -24,6 +24,7 @@ struct Args {
     linger: f64,
     mode: Mode,
     margin: Option<f32>,
+    learn_margin: bool,
     start_level: usize,
     send: Option<String>,
     text: Option<String>,
@@ -45,6 +46,8 @@ fn usage() -> ! {
          \x20                    the last packet, in case the reply was lost (default 8)\n\
          --mode MODE          discard, chase or ir (default ir)\n\
          --margin DB          receiver: safety margin when choosing the speed level\n\
+         --learn-margin       receiver: start at the margin and adjust it from results;\n\
+         \x20                    for channels where measured SNR misleads, such as a room\n\
          \x20                    (default +2 for discard, -2 for chase, -3 for ir)\n\
          --start-level N      sender: level of the first packet, 0 to {} (default 2)\n\
          --send FILE          sender: file to send\n\
@@ -68,6 +71,7 @@ fn parse() -> Args {
         linger: 8.0,
         mode: Mode::Ir,
         margin: None,
+        learn_margin: false,
         start_level: 2,
         send: None,
         text: None,
@@ -93,6 +97,7 @@ fn parse() -> Args {
             "--audio" => a.audio = true,
             "--linger" => a.linger = val().parse().unwrap_or_else(|_| usage()),
             "--mode" => a.mode = Mode::parse(&val()).unwrap_or_else(|| usage()),
+            "--learn-margin" => a.learn_margin = true,
             "--margin" => a.margin = Some(val().parse().unwrap_or_else(|_| usage())),
             "--start-level" => a.start_level = val().parse().unwrap_or_else(|_| usage()),
             "--send" => a.send = Some(val()),
@@ -239,6 +244,7 @@ fn main() -> std::io::Result<()> {
         mode: a.mode,
         margin_db: margin,
         start_level: a.start_level,
+        policy: if a.learn_margin { Policy::Auto } else { Policy::Fixed },
     });
     let name = if a.role == Role::Send { "send" } else { "recv" };
 

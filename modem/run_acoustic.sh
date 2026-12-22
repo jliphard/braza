@@ -6,11 +6,13 @@
 #
 # Turn the speaker to a moderate volume first. Expect five-second bursts of
 # hiss with a chirp at each end. The first run asks for microphone permission.
+# The receiver learns its safety margin from results (--learn-margin), because
+# echoes make the top speed levels less reliable than the measured SNR suggests.
 # The received copy is written to FILE.received and compared with the original.
 # Press Ctrl-C to stop.
 set -e
 cd "$(dirname "$0")"
-[ $# -ge 1 ] || { sed -n '2,10p' "$0"; exit 2; }
+[ $# -ge 1 ] || { sed -n '2,12p' "$0"; exit 2; }
 FILE=$1; shift
 MODE=ir; MARGIN=; LEVEL=2; QUIET=
 while [ $# -gt 0 ]; do
@@ -24,7 +26,7 @@ while [ $# -gt 0 ]; do
 done
 cargo build --release --quiet -p braza-modem --features soundcard
 BIN=target/release
-$BIN/braza-modem --role recv --audio --mode "$MODE" $MARGIN --recv "$FILE.received" $QUIET &
+$BIN/braza-modem --role recv --audio --mode "$MODE" $MARGIN --learn-margin --recv "$FILE.received" $QUIET &
 RECV=$!
 trap 'kill $RECV 2>/dev/null || true' EXIT INT
 sleep 1

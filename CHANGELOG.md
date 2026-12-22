@@ -2,6 +2,32 @@
 
 All notable changes to Braza are recorded here. Versions below 1.0 make no promise of compatibility: the protocol and the interfaces will change.
 
+## 0.3.0 (2026-12-21)
+
+A fairer baseline, corrected figures, and corrections to what 0.2.0 said about the room. Simulation and bench use only; not for use on the air.
+
+### Modem
+
+- Discard mode follows the receiver after a failure. It used to repeat a failed frame at the same speed level; it now resends the bytes at the level the receiver asks for. This makes the baseline 10 to 20% faster at 6 and 12 dB on fading channels.
+- `--learn-margin`: the receiver steers its safety margin so that a set share of first transmissions fail. Off by default; `run_acoustic.sh` turns it on.
+- `examples/margins.rs` measures throughput for every mode and margin on steady, interrupted, fading and reverberant channels. Its output is in `modem/results`.
+
+### Changed figures
+
+- Because the baseline improved, and because figures are now averaged over thirty simulated minutes instead of one file transfer, the tuned results at 0.2 Hz Doppler spread are 195, 311 and 311 bit/s at 0 dB (Chase +59%, incremental redundancy +59%), 519, 671 and 763 bit/s at 6 dB (+29%, +47%), and 1091, 1321 and 1509 bit/s at 12 dB (+21%, +38%). Release 0.2.0 reported +55% at 0 dB and +67% at 6 dB for incremental redundancy.
+
+### Corrections
+
+- The 0.2.0 notes put the room result down to the channel being steady. Simulation does not support that: on steady noise, with or without bursts of interference, the negative margins still win. A simulated room with strong echo reproduces it, but the real room, once quiet, ran every mode at the top level without a failure (2307 and 2321 bit/s for incremental redundancy and discard). The losses came with the television on and their cause is not pinned down.
+- A later run was reported as "RECEIVED FILE DIFFERS". The transfer was correct: the file being sent was edited on disk while the test ran.
+- The 0.2.0 notes called Chase's extra transmissions in the room unexplained. The counts show two packets abandoned after six failed transmissions each.
+
+### Measured in a room
+
+- With no other sound in the room, SNR held at 21 dB and every frame decoded first time at the top level in all three modes: 2307 to 2321 bit/s for a 13 kB file.
+- One notification beep from the same computer cost four extra transmissions, about 27 s, two of them frames whose header could not be read. Lost headers appear in every run that went badly and are the next thing to examine.
+- The learned margin has not yet met real interference.
+
 ## 0.2.0 (2026-12-21)
 
 The modem leaves the simulator for the first time: two stations can talk through a room. Simulation and bench use only; not for use on the air.

@@ -1,0 +1,85 @@
+channel	mode	policy	bit/s	repeat_frac
+steady  8 dB	Discard	fixed+0	1442	0.00
+steady  8 dB	Discard	readapt+0	1442	0.00
+steady  8 dB	Discard	fixed+2	1157	0.00
+steady  8 dB	Discard	readapt+2	1157	0.00
+steady  8 dB	Discard	fixed+4	868	0.00
+steady  8 dB	Discard	readapt+4	868	0.00
+steady 14 dB	Discard	fixed+0	2875	0.01
+steady 14 dB	Discard	readapt+0	2875	0.01
+steady 14 dB	Discard	fixed+2	2361	0.00
+steady 14 dB	Discard	readapt+2	2361	0.00
+steady 14 dB	Discard	fixed+4	1739	0.00
+steady 14 dB	Discard	readapt+4	1739	0.00
+steady 20 dB	Discard	fixed+0	2905	0.00
+steady 20 dB	Discard	readapt+0	2905	0.00
+steady 20 dB	Discard	fixed+2	2905	0.00
+steady 20 dB	Discard	readapt+2	2905	0.00
+steady 20 dB	Discard	fixed+4	2905	0.00
+steady 20 dB	Discard	readapt+4	2905	0.00
+bursts 20/8 dB	Discard	fixed+0	1379	0.34
+bursts 20/8 dB	Discard	readapt+0	1506	0.05
+bursts 20/8 dB	Discard	fixed+2	1469	0.37
+bursts 20/8 dB	Discard	readapt+2	1472	0.03
+bursts 20/8 dB	Discard	fixed+4	1465	0.30
+bursts 20/8 dB	Discard	readapt+4	1480	0.00
+bursts 12/2 dB	Discard	fixed+0	777	0.33
+bursts 12/2 dB	Discard	readapt+0	832	0.03
+bursts 12/2 dB	Discard	fixed+2	757	0.32
+bursts 12/2 dB	Discard	readapt+2	750	0.00
+bursts 12/2 dB	Discard	fixed+4	733	0.26
+bursts 12/2 dB	Discard	readapt+4	669	0.00
+fading  0 dB 0.1 Hz	Discard	fixed+0	180	0.17
+fading  0 dB 0.1 Hz	Discard	readapt+0	191	0.05
+fading  0 dB 0.1 Hz	Discard	fixed+2	173	0.12
+fading  0 dB 0.1 Hz	Discard	readapt+2	161	0.04
+fading  0 dB 0.1 Hz	Discard	fixed+4	137	0.07
+fading  0 dB 0.1 Hz	Discard	readapt+4	136	0.04
+fading  0 dB 0.2 Hz	Discard	fixed+0	195	0.17
+fading  0 dB 0.2 Hz	Discard	readapt+0	195	0.02
+fading  0 dB 0.2 Hz	Discard	fixed+2	177	0.08
+fading  0 dB 0.2 Hz	Discard	readapt+2	167	0.02
+fading  0 dB 0.2 Hz	Discard	fixed+4	137	0.04
+fading  0 dB 0.2 Hz	Discard	readapt+4	133	0.02
+fading  0 dB 1.0 Hz	Discard	fixed+0	216	0.04
+fading  0 dB 1.0 Hz	Discard	readapt+0	224	0.00
+fading  0 dB 1.0 Hz	Discard	fixed+2	148	0.01
+fading  0 dB 1.0 Hz	Discard	readapt+2	145	0.00
+fading  0 dB 1.0 Hz	Discard	fixed+4	132	0.01
+fading  0 dB 1.0 Hz	Discard	readapt+4	129	0.00
+fading  6 dB 0.1 Hz	Discard	fixed+0	394	0.12
+fading  6 dB 0.1 Hz	Discard	readapt+0	468	0.02
+fading  6 dB 0.1 Hz	Discard	fixed+2	412	0.10
+fading  6 dB 0.1 Hz	Discard	readapt+2	503	0.01
+fading  6 dB 0.1 Hz	Discard	fixed+4	412	0.07
+fading  6 dB 0.1 Hz	Discard	readapt+4	416	0.00
+fading  6 dB 0.2 Hz	Discard	fixed+0	416	0.13
+fading  6 dB 0.2 Hz	Discard	readapt+0	418	0.08
+fading  6 dB 0.2 Hz	Discard	fixed+2	446	0.08
+fading  6 dB 0.2 Hz	Discard	readapt+2	519	0.00
+fading  6 dB 0.2 Hz	Discard	fixed+4	418	0.01
+fading  6 dB 0.2 Hz	Discard	readapt+4	428	0.00
+fading  6 dB 1.0 Hz	Discard	fixed+0	460	0.08
+fading  6 dB 1.0 Hz	Discard	readapt+0	543	0.06
+fading  6 dB 1.0 Hz	Discard	fixed+2	568	0.02
+fading  6 dB 1.0 Hz	Discard	readapt+2	585	0.00
+fading  6 dB 1.0 Hz	Discard	fixed+4	382	0.00
+fading  6 dB 1.0 Hz	Discard	readapt+4	380	0.00
+fading 12 dB 0.1 Hz	Discard	fixed+0	879	0.20
+fading 12 dB 0.1 Hz	Discard	readapt+0	993	0.05
+fading 12 dB 0.1 Hz	Discard	fixed+2	996	0.17
+fading 12 dB 0.1 Hz	Discard	readapt+2	1076	0.03
+fading 12 dB 0.1 Hz	Discard	fixed+4	961	0.16
+fading 12 dB 0.1 Hz	Discard	readapt+4	989	0.01
+fading 12 dB 0.2 Hz	Discard	fixed+0	873	0.24
+fading 12 dB 0.2 Hz	Discard	readapt+0	1015	0.06
+fading 12 dB 0.2 Hz	Discard	fixed+2	970	0.21
+fading 12 dB 0.2 Hz	Discard	readapt+2	1091	0.05
+fading 12 dB 0.2 Hz	Discard	fixed+4	984	0.21
+fading 12 dB 0.2 Hz	Discard	readapt+4	952	0.01
+fading 12 dB 1.0 Hz	Discard	fixed+0	861	0.21
+fading 12 dB 1.0 Hz	Discard	readapt+0	1138	0.04
+fading 12 dB 1.0 Hz	Discard	fixed+2	834	0.19
+fading 12 dB 1.0 Hz	Discard	readapt+2	843	0.13
+fading 12 dB 1.0 Hz	Discard	fixed+4	925	0.11
+fading 12 dB 1.0 Hz	Discard	readapt+4	1057	0.00

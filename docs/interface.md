@@ -119,6 +119,7 @@ braza-modem --role send|recv [options]
 | `--station N` | both | Station number for the audio stream, 0 or 1. | 0 for send, 1 for recv |
 | `--mode discard\|chase\|ir` | both | Sender: how repeats are sent. Receiver: only selects the default margin; it follows the mode in each frame header. | ir |
 | `--margin DB` | recv | Safety margin when choosing the next speed level. | +2, −2 or −3 by mode |
+| `--learn-margin` | recv | Start at the margin and adjust it from results (protocol section 13). Meant for channels where measured SNR misleads, such as a room. | off |
 | `--start-level N` | send | Level of the first packet, 0 to 10. | 2 |
 | `--send FILE` | send | File to send. | |
 | `--text STRING` | send | Text to send. | |
@@ -173,11 +174,11 @@ Exit status is 0 on normal exit, 2 for a bad command line, and non-zero if a fil
 `braza-core` exposes the station as a library for programs that supply their own audio, such as a sound-card front end.
 
 ```rust
-use braza_core::link::{Config, Role, Station};
+use braza_core::link::{Config, Policy, Role, Station};
 use braza_core::frame::Mode;
 
 let mut station = Station::new(Config {
-    role: Role::Send, mode: Mode::Ir, margin_db: -3.0, start_level: 2,
+    role: Role::Send, mode: Mode::Ir, margin_db: -3.0, start_level: 2, policy: Policy::Fixed,
 });
 station.push_data(b"hello");
 station.close_input();

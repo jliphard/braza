@@ -255,6 +255,7 @@ Sender:
 - The first packet uses a configured level (2 by default).
 - On "accepted": the packet is done. The next packet uses the level in the acknowledgement.
 - On "not accepted", an unreadable acknowledgement, or none: send the packet's next transmission. After the sixth, abandon the packet (section 9) and continue at one level lower, or at the level asked for if that is lower still.
+- In discard mode, where the receiver keeps nothing from a failed transmission, a reply that asks for a different level ends the packet at once: its bytes are sent again as a new packet at the level asked for.
 - The transfer ends when the packet marked "last" is accepted.
 
 Receiver:
@@ -262,7 +263,7 @@ Receiver:
 - Answer every transmission whose header verifies.
 - If the packet number is the one just delivered, answer "accepted" without decoding again. This covers a lost acknowledgement.
 - Start afresh, forgetting stored soft values, whenever the packet number or level changes.
-- Ask for the highest level whose threshold plus a margin is at or below the SNR measured on the transmission just received. The margin is the receiver's choice. The reference starts from +2 dB for discard, −2 dB for Chase and −3 dB for incremental redundancy, and then learns from results: each transmission of a packet that fails as the third or later adds 1 dB, up to 10 dB, and each packet accepted within two transmissions takes 0.25 dB back off.
+- Ask for the highest level whose threshold plus a margin is at or below the SNR measured on the transmission just received. The margin is the receiver's choice. The reference starts from +2 dB for discard, −2 dB for Chase and −3 dB for incremental redundancy. By default it adds to that only when a packet keeps failing: each transmission that fails as the third or later adds 1 dB, up to 10 dB, and each packet accepted within two transmissions takes 0.25 dB back off. As an option it steers the margin instead, between −8 and +12 dB, so that a set share of first transmissions fail: a failed first transmission adds 1 dB and a successful one removes p/(1−p) dB, with p = 0.15 for discard and Chase and 0.35 for incremental redundancy. For Chase, each failed repeat adds 1 dB as well. Results at the lowest level that fail, and at the highest that succeed, are not counted.
 
 ## 14. Notes for receivers
 

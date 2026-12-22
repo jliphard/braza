@@ -1,0 +1,85 @@
+channel	mode	policy	bit/s	repeat_frac
+steady  8 dB	Discard	default	1157	0.00
+steady  8 dB	Discard	learned	1434	0.06
+steady  8 dB	Chase	default	1450	0.19
+steady  8 dB	Chase	learned	1428	0.16
+steady  8 dB	Ir	default	1255	0.88
+steady  8 dB	Ir	learned	1464	0.36
+steady 14 dB	Discard	default	2361	0.00
+steady 14 dB	Discard	learned	2854	0.00
+steady 14 dB	Chase	default	2875	0.01
+steady 14 dB	Chase	learned	2875	0.01
+steady 14 dB	Ir	default	2895	0.01
+steady 14 dB	Ir	learned	2895	0.01
+steady 20 dB	Discard	default	2905	0.00
+steady 20 dB	Discard	learned	2905	0.00
+steady 20 dB	Chase	default	2905	0.00
+steady 20 dB	Chase	learned	2905	0.00
+steady 20 dB	Ir	default	2905	0.00
+steady 20 dB	Ir	learned	2905	0.00
+bursts 20/8 dB	Discard	default	1472	0.03
+bursts 20/8 dB	Discard	learned	1363	0.00
+bursts 20/8 dB	Chase	default	1847	0.43
+bursts 20/8 dB	Chase	learned	1583	0.17
+bursts 20/8 dB	Ir	default	2105	0.44
+bursts 20/8 dB	Ir	learned	1881	0.31
+bursts 12/2 dB	Discard	default	750	0.00
+bursts 12/2 dB	Discard	learned	588	0.00
+bursts 12/2 dB	Chase	default	1003	0.50
+bursts 12/2 dB	Chase	learned	749	0.18
+bursts 12/2 dB	Ir	default	1171	0.43
+bursts 12/2 dB	Ir	learned	1129	0.39
+fading  0 dB 0.1 Hz	Discard	default	161	0.04
+fading  0 dB 0.1 Hz	Discard	learned	177	0.04
+fading  0 dB 0.1 Hz	Chase	default	296	0.45
+fading  0 dB 0.1 Hz	Chase	learned	212	0.18
+fading  0 dB 0.1 Hz	Ir	default	275	0.35
+fading  0 dB 0.1 Hz	Ir	learned	285	0.37
+fading  0 dB 0.2 Hz	Discard	default	167	0.02
+fading  0 dB 0.2 Hz	Discard	learned	183	0.02
+fading  0 dB 0.2 Hz	Chase	default	302	0.54
+fading  0 dB 0.2 Hz	Chase	learned	226	0.18
+fading  0 dB 0.2 Hz	Ir	default	315	0.42
+fading  0 dB 0.2 Hz	Ir	learned	290	0.36
+fading  0 dB 1.0 Hz	Discard	default	145	0.00
+fading  0 dB 1.0 Hz	Discard	learned	216	0.01
+fading  0 dB 1.0 Hz	Chase	default	292	0.40
+fading  0 dB 1.0 Hz	Chase	learned	268	0.16
+fading  0 dB 1.0 Hz	Ir	default	309	0.53
+fading  0 dB 1.0 Hz	Ir	learned	288	0.37
+fading  6 dB 0.1 Hz	Discard	default	503	0.01
+fading  6 dB 0.1 Hz	Discard	learned	469	0.00
+fading  6 dB 0.1 Hz	Chase	default	695	0.62
+fading  6 dB 0.1 Hz	Chase	learned	593	0.16
+fading  6 dB 0.1 Hz	Ir	default	737	0.58
+fading  6 dB 0.1 Hz	Ir	learned	673	0.37
+fading  6 dB 0.2 Hz	Discard	default	519	0.00
+fading  6 dB 0.2 Hz	Discard	learned	515	0.00
+fading  6 dB 0.2 Hz	Chase	default	671	0.76
+fading  6 dB 0.2 Hz	Chase	learned	611	0.17
+fading  6 dB 0.2 Hz	Ir	default	745	0.66
+fading  6 dB 0.2 Hz	Ir	learned	692	0.37
+fading  6 dB 1.0 Hz	Discard	default	585	0.00
+fading  6 dB 1.0 Hz	Discard	learned	598	0.00
+fading  6 dB 1.0 Hz	Chase	default	606	0.88
+fading  6 dB 1.0 Hz	Chase	learned	669	0.17
+fading  6 dB 1.0 Hz	Ir	default	726	0.85
+fading  6 dB 1.0 Hz	Ir	learned	724	0.36
+fading 12 dB 0.1 Hz	Discard	default	1076	0.03
+fading 12 dB 0.1 Hz	Discard	learned	990	0.00
+fading 12 dB 0.1 Hz	Chase	default	1293	0.68
+fading 12 dB 0.1 Hz	Chase	learned	1153	0.18
+fading 12 dB 0.1 Hz	Ir	default	1516	0.70
+fading 12 dB 0.1 Hz	Ir	learned	1377	0.37
+fading 12 dB 0.2 Hz	Discard	default	1091	0.05
+fading 12 dB 0.2 Hz	Discard	learned	1009	0.00
+fading 12 dB 0.2 Hz	Chase	default	1286	0.66
+fading 12 dB 0.2 Hz	Chase	learned	1112	0.18
+fading 12 dB 0.2 Hz	Ir	default	1535	0.73
+fading 12 dB 0.2 Hz	Ir	learned	1403	0.37
+fading 12 dB 1.0 Hz	Discard	default	843	0.13
+fading 12 dB 1.0 Hz	Discard	learned	971	0.01
+fading 12 dB 1.0 Hz	Chase	default	1244	0.78
+fading 12 dB 1.0 Hz	Chase	learned	1080	0.19
+fading 12 dB 1.0 Hz	Ir	default	1427	0.87
+fading 12 dB 1.0 Hz	Ir	learned	1366	0.37

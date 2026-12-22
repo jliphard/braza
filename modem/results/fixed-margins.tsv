@@ -1,0 +1,211 @@
+channel	mode	policy	bit/s	repeat_frac
+steady  8 dB	Discard	fixed-4	842	0.16
+steady  8 dB	Discard	fixed-2	1426	0.18
+steady  8 dB	Discard	fixed+0	1442	0.00
+steady  8 dB	Discard	fixed+2	1157	0.00
+steady  8 dB	Discard	fixed+4	868	0.00
+steady  8 dB	Chase	fixed-4	1125	0.99
+steady  8 dB	Chase	fixed-2	1450	0.19
+steady  8 dB	Chase	fixed+0	1442	0.00
+steady  8 dB	Chase	fixed+2	1157	0.00
+steady  8 dB	Chase	fixed+4	868	0.00
+steady  8 dB	Ir	fixed-4	1226	0.98
+steady  8 dB	Ir	fixed-2	1621	0.17
+steady  8 dB	Ir	fixed+0	1446	0.00
+steady  8 dB	Ir	fixed+2	1157	0.00
+steady  8 dB	Ir	fixed+4	868	0.00
+steady 14 dB	Discard	fixed-4	2875	0.01
+steady 14 dB	Discard	fixed-2	2875	0.01
+steady 14 dB	Discard	fixed+0	2875	0.01
+steady 14 dB	Discard	fixed+2	2361	0.00
+steady 14 dB	Discard	fixed+4	1739	0.00
+steady 14 dB	Chase	fixed-4	2875	0.01
+steady 14 dB	Chase	fixed-2	2875	0.01
+steady 14 dB	Chase	fixed+0	2875	0.01
+steady 14 dB	Chase	fixed+2	2361	0.00
+steady 14 dB	Chase	fixed+4	1739	0.00
+steady 14 dB	Ir	fixed-4	2895	0.01
+steady 14 dB	Ir	fixed-2	2895	0.01
+steady 14 dB	Ir	fixed+0	2895	0.01
+steady 14 dB	Ir	fixed+2	2361	0.00
+steady 14 dB	Ir	fixed+4	1739	0.00
+steady 20 dB	Discard	fixed-4	2905	0.00
+steady 20 dB	Discard	fixed-2	2905	0.00
+steady 20 dB	Discard	fixed+0	2905	0.00
+steady 20 dB	Discard	fixed+2	2905	0.00
+steady 20 dB	Discard	fixed+4	2905	0.00
+steady 20 dB	Chase	fixed-4	2905	0.00
+steady 20 dB	Chase	fixed-2	2905	0.00
+steady 20 dB	Chase	fixed+0	2905	0.00
+steady 20 dB	Chase	fixed+2	2905	0.00
+steady 20 dB	Chase	fixed+4	2905	0.00
+steady 20 dB	Ir	fixed-4	2905	0.00
+steady 20 dB	Ir	fixed-2	2905	0.00
+steady 20 dB	Ir	fixed+0	2905	0.00
+steady 20 dB	Ir	fixed+2	2905	0.00
+steady 20 dB	Ir	fixed+4	2905	0.00
+bursts 20/8 dB	Discard	fixed-4	1451	0.26
+bursts 20/8 dB	Discard	fixed-2	1524	0.14
+bursts 20/8 dB	Discard	fixed+0	1506	0.05
+bursts 20/8 dB	Discard	fixed+2	1472	0.03
+bursts 20/8 dB	Discard	fixed+4	1480	0.00
+bursts 20/8 dB	Chase	fixed-4	1824	0.46
+bursts 20/8 dB	Chase	fixed-2	1847	0.43
+bursts 20/8 dB	Chase	fixed+0	1799	0.42
+bursts 20/8 dB	Chase	fixed+2	1771	0.36
+bursts 20/8 dB	Chase	fixed+4	1718	0.33
+bursts 20/8 dB	Ir	fixed-4	2118	0.46
+bursts 20/8 dB	Ir	fixed-2	2063	0.42
+bursts 20/8 dB	Ir	fixed+0	2118	0.34
+bursts 20/8 dB	Ir	fixed+2	2011	0.35
+bursts 20/8 dB	Ir	fixed+4	1988	0.30
+bursts 12/2 dB	Discard	fixed-4	662	0.16
+bursts 12/2 dB	Discard	fixed-2	641	0.09
+bursts 12/2 dB	Discard	fixed+0	832	0.03
+bursts 12/2 dB	Discard	fixed+2	750	0.00
+bursts 12/2 dB	Discard	fixed+4	669	0.00
+bursts 12/2 dB	Chase	fixed-4	1047	0.54
+bursts 12/2 dB	Chase	fixed-2	1003	0.50
+bursts 12/2 dB	Chase	fixed+0	1084	0.46
+bursts 12/2 dB	Chase	fixed+2	965	0.35
+bursts 12/2 dB	Chase	fixed+4	846	0.27
+bursts 12/2 dB	Ir	fixed-4	1136	0.47
+bursts 12/2 dB	Ir	fixed-2	1233	0.45
+bursts 12/2 dB	Ir	fixed+0	1132	0.40
+bursts 12/2 dB	Ir	fixed+2	1052	0.38
+bursts 12/2 dB	Ir	fixed+4	909	0.27
+fading  0 dB 0.1 Hz	Discard	fixed-4	145	0.19
+fading  0 dB 0.1 Hz	Discard	fixed-2	186	0.06
+fading  0 dB 0.1 Hz	Discard	fixed+0	191	0.05
+fading  0 dB 0.1 Hz	Discard	fixed+2	161	0.04
+fading  0 dB 0.1 Hz	Discard	fixed+4	136	0.04
+fading  0 dB 0.1 Hz	Chase	fixed-4	301	0.53
+fading  0 dB 0.1 Hz	Chase	fixed-2	296	0.45
+fading  0 dB 0.1 Hz	Chase	fixed+0	252	0.29
+fading  0 dB 0.1 Hz	Chase	fixed+2	183	0.14
+fading  0 dB 0.1 Hz	Chase	fixed+4	143	0.07
+fading  0 dB 0.1 Hz	Ir	fixed-4	282	0.38
+fading  0 dB 0.1 Hz	Ir	fixed-2	271	0.34
+fading  0 dB 0.1 Hz	Ir	fixed+0	259	0.27
+fading  0 dB 0.1 Hz	Ir	fixed+2	183	0.14
+fading  0 dB 0.1 Hz	Ir	fixed+4	150	0.09
+fading  0 dB 0.2 Hz	Discard	fixed-4	142	0.17
+fading  0 dB 0.2 Hz	Discard	fixed-2	189	0.08
+fading  0 dB 0.2 Hz	Discard	fixed+0	195	0.02
+fading  0 dB 0.2 Hz	Discard	fixed+2	167	0.02
+fading  0 dB 0.2 Hz	Discard	fixed+4	133	0.02
+fading  0 dB 0.2 Hz	Chase	fixed-4	311	0.68
+fading  0 dB 0.2 Hz	Chase	fixed-2	302	0.54
+fading  0 dB 0.2 Hz	Chase	fixed+0	245	0.22
+fading  0 dB 0.2 Hz	Chase	fixed+2	181	0.08
+fading  0 dB 0.2 Hz	Chase	fixed+4	136	0.05
+fading  0 dB 0.2 Hz	Ir	fixed-4	309	0.44
+fading  0 dB 0.2 Hz	Ir	fixed-2	311	0.40
+fading  0 dB 0.2 Hz	Ir	fixed+0	255	0.24
+fading  0 dB 0.2 Hz	Ir	fixed+2	182	0.06
+fading  0 dB 0.2 Hz	Ir	fixed+4	140	0.04
+fading  0 dB 1.0 Hz	Discard	fixed-4	145	0.12
+fading  0 dB 1.0 Hz	Discard	fixed-2	196	0.06
+fading  0 dB 1.0 Hz	Discard	fixed+0	224	0.00
+fading  0 dB 1.0 Hz	Discard	fixed+2	145	0.00
+fading  0 dB 1.0 Hz	Discard	fixed+4	129	0.00
+fading  0 dB 1.0 Hz	Chase	fixed-4	309	0.89
+fading  0 dB 1.0 Hz	Chase	fixed-2	292	0.40
+fading  0 dB 1.0 Hz	Chase	fixed+0	233	0.04
+fading  0 dB 1.0 Hz	Chase	fixed+2	148	0.01
+fading  0 dB 1.0 Hz	Chase	fixed+4	132	0.01
+fading  0 dB 1.0 Hz	Ir	fixed-4	302	0.54
+fading  0 dB 1.0 Hz	Ir	fixed-2	294	0.37
+fading  0 dB 1.0 Hz	Ir	fixed+0	242	0.07
+fading  0 dB 1.0 Hz	Ir	fixed+2	146	0.01
+fading  0 dB 1.0 Hz	Ir	fixed+4	133	0.01
+fading  6 dB 0.1 Hz	Discard	fixed-4	267	0.17
+fading  6 dB 0.1 Hz	Discard	fixed-2	320	0.07
+fading  6 dB 0.1 Hz	Discard	fixed+0	468	0.02
+fading  6 dB 0.1 Hz	Discard	fixed+2	503	0.01
+fading  6 dB 0.1 Hz	Discard	fixed+4	416	0.00
+fading  6 dB 0.1 Hz	Chase	fixed-4	656	0.75
+fading  6 dB 0.1 Hz	Chase	fixed-2	695	0.62
+fading  6 dB 0.1 Hz	Chase	fixed+0	670	0.44
+fading  6 dB 0.1 Hz	Chase	fixed+2	608	0.21
+fading  6 dB 0.1 Hz	Chase	fixed+4	452	0.08
+fading  6 dB 0.1 Hz	Ir	fixed-4	756	0.63
+fading  6 dB 0.1 Hz	Ir	fixed-2	734	0.60
+fading  6 dB 0.1 Hz	Ir	fixed+0	715	0.46
+fading  6 dB 0.1 Hz	Ir	fixed+2	633	0.24
+fading  6 dB 0.1 Hz	Ir	fixed+4	469	0.07
+fading  6 dB 0.2 Hz	Discard	fixed-4	183	0.16
+fading  6 dB 0.2 Hz	Discard	fixed-2	278	0.16
+fading  6 dB 0.2 Hz	Discard	fixed+0	418	0.08
+fading  6 dB 0.2 Hz	Discard	fixed+2	519	0.00
+fading  6 dB 0.2 Hz	Discard	fixed+4	428	0.00
+fading  6 dB 0.2 Hz	Chase	fixed-4	641	0.78
+fading  6 dB 0.2 Hz	Chase	fixed-2	671	0.76
+fading  6 dB 0.2 Hz	Chase	fixed+0	639	0.48
+fading  6 dB 0.2 Hz	Chase	fixed+2	611	0.15
+fading  6 dB 0.2 Hz	Chase	fixed+4	437	0.01
+fading  6 dB 0.2 Hz	Ir	fixed-4	738	0.67
+fading  6 dB 0.2 Hz	Ir	fixed-2	763	0.61
+fading  6 dB 0.2 Hz	Ir	fixed+0	724	0.43
+fading  6 dB 0.2 Hz	Ir	fixed+2	637	0.20
+fading  6 dB 0.2 Hz	Ir	fixed+4	450	0.03
+fading  6 dB 1.0 Hz	Discard	fixed-4	319	0.06
+fading  6 dB 1.0 Hz	Discard	fixed-2	331	0.07
+fading  6 dB 1.0 Hz	Discard	fixed+0	543	0.06
+fading  6 dB 1.0 Hz	Discard	fixed+2	585	0.00
+fading  6 dB 1.0 Hz	Discard	fixed+4	380	0.00
+fading  6 dB 1.0 Hz	Chase	fixed-4	614	0.98
+fading  6 dB 1.0 Hz	Chase	fixed-2	606	0.88
+fading  6 dB 1.0 Hz	Chase	fixed+0	684	0.37
+fading  6 dB 1.0 Hz	Chase	fixed+2	596	0.02
+fading  6 dB 1.0 Hz	Chase	fixed+4	382	0.00
+fading  6 dB 1.0 Hz	Ir	fixed-4	720	0.92
+fading  6 dB 1.0 Hz	Ir	fixed-2	741	0.78
+fading  6 dB 1.0 Hz	Ir	fixed+0	739	0.48
+fading  6 dB 1.0 Hz	Ir	fixed+2	600	0.04
+fading  6 dB 1.0 Hz	Ir	fixed+4	385	0.01
+fading 12 dB 0.1 Hz	Discard	fixed-4	639	0.10
+fading 12 dB 0.1 Hz	Discard	fixed-2	694	0.09
+fading 12 dB 0.1 Hz	Discard	fixed+0	993	0.05
+fading 12 dB 0.1 Hz	Discard	fixed+2	1076	0.03
+fading 12 dB 0.1 Hz	Discard	fixed+4	989	0.01
+fading 12 dB 0.1 Hz	Chase	fixed-4	1217	0.82
+fading 12 dB 0.1 Hz	Chase	fixed-2	1293	0.68
+fading 12 dB 0.1 Hz	Chase	fixed+0	1327	0.47
+fading 12 dB 0.1 Hz	Chase	fixed+2	1251	0.30
+fading 12 dB 0.1 Hz	Chase	fixed+4	1100	0.18
+fading 12 dB 0.1 Hz	Ir	fixed-4	1519	0.74
+fading 12 dB 0.1 Hz	Ir	fixed-2	1509	0.62
+fading 12 dB 0.1 Hz	Ir	fixed+0	1446	0.54
+fading 12 dB 0.1 Hz	Ir	fixed+2	1385	0.33
+fading 12 dB 0.1 Hz	Ir	fixed+4	1188	0.16
+fading 12 dB 0.2 Hz	Discard	fixed-4	491	0.13
+fading 12 dB 0.2 Hz	Discard	fixed-2	622	0.12
+fading 12 dB 0.2 Hz	Discard	fixed+0	1015	0.06
+fading 12 dB 0.2 Hz	Discard	fixed+2	1091	0.05
+fading 12 dB 0.2 Hz	Discard	fixed+4	952	0.01
+fading 12 dB 0.2 Hz	Chase	fixed-4	1240	0.83
+fading 12 dB 0.2 Hz	Chase	fixed-2	1286	0.66
+fading 12 dB 0.2 Hz	Chase	fixed+0	1321	0.49
+fading 12 dB 0.2 Hz	Chase	fixed+2	1262	0.25
+fading 12 dB 0.2 Hz	Chase	fixed+4	1053	0.20
+fading 12 dB 0.2 Hz	Ir	fixed-4	1509	0.81
+fading 12 dB 0.2 Hz	Ir	fixed-2	1507	0.65
+fading 12 dB 0.2 Hz	Ir	fixed+0	1505	0.47
+fading 12 dB 0.2 Hz	Ir	fixed+2	1402	0.34
+fading 12 dB 0.2 Hz	Ir	fixed+4	1158	0.22
+fading 12 dB 1.0 Hz	Discard	fixed-4	488	0.09
+fading 12 dB 1.0 Hz	Discard	fixed-2	631	0.12
+fading 12 dB 1.0 Hz	Discard	fixed+0	1138	0.04
+fading 12 dB 1.0 Hz	Discard	fixed+2	843	0.13
+fading 12 dB 1.0 Hz	Discard	fixed+4	1057	0.00
+fading 12 dB 1.0 Hz	Chase	fixed-4	1135	0.98
+fading 12 dB 1.0 Hz	Chase	fixed-2	1244	0.78
+fading 12 dB 1.0 Hz	Chase	fixed+0	1365	0.28
+fading 12 dB 1.0 Hz	Chase	fixed+2	1026	0.40
+fading 12 dB 1.0 Hz	Chase	fixed+4	1043	0.14
+fading 12 dB 1.0 Hz	Ir	fixed-4	1430	0.93
+fading 12 dB 1.0 Hz	Ir	fixed-2	1442	0.76
+fading 12 dB 1.0 Hz	Ir	fixed+0	1481	0.39
+fading 12 dB 1.0 Hz	Ir	fixed+2	1250	0.38
+fading 12 dB 1.0 Hz	Ir	fixed+4	1131	0.15

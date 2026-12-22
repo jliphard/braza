@@ -10,7 +10,31 @@ The motivating case is VARA, the widely used HF modem by EA5HVK. A braza is an o
 
 ## Status
 
-Simulation only. The repository holds a link-level simulator, a Python test modem, and a working modem in Rust: two stations that exchange files through a simulated ionosphere on one computer. Nothing has been tested on the air.
+Simulation and bench only. The repository holds a link-level simulator, a Python test modem, and a working modem in Rust: two stations that exchange files through a simulated ionosphere on one computer, or through its speaker and microphone. Nothing has been tested on the air.
+
+## Try it yourself
+
+Every figure in this repository can be reproduced on a laptop, and we would like people to try. If you get a different result, or break something, please open an issue with the command and its output.
+
+You need the Rust toolchain for the modem (<https://rustup.rs>, or `brew install rustup && rustup default stable` on a Mac) and Python 3 with numpy for the simulators. Nothing else is downloaded unless you build the sound-card option.
+
+```
+git clone https://github.com/jliphard/braza
+cd braza/modem
+```
+
+| What | Command | Takes | You should see |
+|---|---|---|---|
+| The modem's own tests | `cargo test --release` | 2 min, mostly compiling | every `test result` line says `ok` |
+| Two modems through a simulated ionosphere | `./run_link.sh ../README.md --snr 6 --doppler 0.2 --verbose` | seconds | each frame's SNR and level, then `received file is identical to the original` |
+| The same link in the other modes | add `--mode discard` or `--mode chase` | seconds | the same, at a different speed |
+| The modem's throughput table below | `cargo run --release --example margins -- 900 2 fixed` | 10 min | bit/s for each mode, channel and margin, to compare with [`modem/results/fixed-margins.tsv`](modem/results/fixed-margins.tsv) |
+| Two modems through the air in your room | `./run_acoustic.sh ../LICENSE` | 1 min | bursts of hiss from the speaker, then the same closing line |
+| The link-level simulation | `pip install numpy && python3 ../sim/braza_sim.py` | 1 min | the median gains quoted below |
+
+Things worth changing: `--snr` from −5 to 20 dB, `--doppler` from 0.1 to 2 Hz, `--delay-ms` up to 4, `--seed` for a different fading pattern, and `--margin` on any mode. The room test uses the default speaker and microphone, asks for microphone permission the first time, and wants a moderate volume and no other sounds from the computer. A notification beep costs it several frames.
+
+The simulated runs are repeatable: the same command gives the same numbers every time on one machine. Between machines, small differences in floating-point libraries can change individual runs, so expect close agreement and not identical digits. [modem/README.md](modem/README.md) has every option, and `python3 sim/sensitivity.py` (4 min) and `python3 sim/modem.py` (6 min, compiles `sim/viterbi.c` if you have a C compiler) rerun the sensitivity cases and the Python test modem.
 
 ## Why HF is a hard channel
 
@@ -127,14 +151,15 @@ cd modem
 ./run_link.sh ../README.md --snr 6 --doppler 0.2 --mode ir --verbose
 ```
 
-A 40,000-byte file at 0.2 Hz Doppler spread, margins tuned for each mode:
+Thirty simulated minutes per figure, over two realisations of the channel, at 0.2 Hz Doppler spread, with the margin tuned for each mode:
 
 | Mean SNR | Discard | Chase | Incremental redundancy |
 |---|---|---|---|
-| 0 dB | 172 bit/s | 290 bit/s (+69%) | 266 bit/s (+55%) |
-| 6 dB | 451 bit/s | 671 bit/s (+49%) | 754 bit/s (+67%) |
+| 0 dB | 195 bit/s | 311 bit/s (+59%) | 311 bit/s (+59%) |
+| 6 dB | 519 bit/s | 671 bit/s (+29%) | 763 bit/s (+47%) |
+| 12 dB | 1091 bit/s | 1321 bit/s (+21%) | 1509 bit/s (+38%) |
 
-Every transfer delivered a byte-identical file. [docs/protocol.md](docs/protocol.md) specifies what the modem transmits, and [docs/interface.md](docs/interface.md) how to connect to it.
+The baseline here adapts as fast as it can: after a failed frame it resends at whatever level the receiver now asks for. Earlier figures (55% and 67%) came from a baseline that repeated at the old level, which flattered hybrid ARQ at 6 dB. Every transfer delivered a byte-identical file. A first test through a real room, with a television playing, went the other way: the cautious scheme was twice as fast. In the same room when quiet, all modes ran at the top level without a single failure. The room is a bench for the sound-card path and says nothing about fading ([modem/README.md](modem/README.md)). [docs/protocol.md](docs/protocol.md) specifies what the modem transmits, and [docs/interface.md](docs/interface.md) how to connect to it.
 
 ## How far to trust it
 
@@ -148,17 +173,6 @@ The simulator is a link-level abstraction of a generic adaptive link, not a mode
 - Each grid point is one 20,000 s channel realisation. Across five realisations the median gains move by about 2 points.
 
 [docs/report.md](docs/report.md) is the technical report, with the ionospheric physics, the timing argument and every table in full. [sim/README.md](sim/README.md) describes the model.
-
-## Run it
-
-The Rust modem has its own instructions in [modem/README.md](modem/README.md). The Python simulators:
-
-```
-pip install numpy
-python3 sim/braza_sim.py
-```
-
-This takes about a minute on two cores and writes `sim/results.json`. `python3 sim/sensitivity.py` runs the sensitivity cases and the ITU channels in about four minutes. `python3 sim/modem.py` runs the test modem in about six; it compiles `sim/viterbi.c` with your C compiler and falls back to a much slower numpy decoder if there is none.
 
 ## Relationship to VARA
 

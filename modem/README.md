@@ -51,6 +51,7 @@ Change the conditions:
 | `--delay-ms` | Delay of the second path | 1 |
 | `--seed` | Selects the fading and noise sequences | 1 |
 | `--margin` | Receiver's safety margin in dB | +2, −2 or −3 by mode |
+| `--learn-margin` | Receiver adjusts the margin from results | off |
 
 To run the three programs yourself, or to feed data through a local port, see section 7 of the interface specification.
 
@@ -76,14 +77,32 @@ The tests include whole transfers between two stations through the fading channe
 
 ## What it shows
 
-A 40,000-byte file, two paths 1 ms apart, margins tuned for each mode:
+Thirty simulated minutes per figure, over two realisations of the channel, two paths 1 ms apart, margins tuned for each mode:
 
 | Mean SNR, Doppler spread | Discard | Chase | Incremental redundancy |
 |---|---|---|---|
-| 0 dB, 0.2 Hz | 172 bit/s | 290 bit/s (+69%) | 266 bit/s (+55%) |
-| 6 dB, 0.2 Hz | 451 bit/s | 671 bit/s (+49%) | 754 bit/s (+67%) |
+| 0 dB, 0.2 Hz | 195 bit/s | 311 bit/s (+59%) | 311 bit/s (+59%) |
+| 6 dB, 0.2 Hz | 519 bit/s | 671 bit/s (+29%) | 763 bit/s (+47%) |
+| 12 dB, 0.2 Hz | 1091 bit/s | 1321 bit/s (+21%) | 1509 bit/s (+38%) |
 
-Every transfer in every test delivered a byte-identical file. The combining modes also tolerate a badly chosen margin far better than the baseline does.
+Every transfer in every test delivered a byte-identical file. The combining modes also tolerate a badly chosen margin far better than the baseline does. `cargo run --release --example margins -- 900 2 fixed` repeats the measurement in about ten minutes, and [`results`](results) holds the output.
+
+### Margins in a room
+
+The default margins are chosen for fading channels. In a first test through a MacBook's speaker and microphone, with a television playing, discard mode with its +2 dB margin carried 2207 bit/s, and incremental redundancy and Chase with their negative margins carried 1090 and 794 bit/s. Two of Chase's packets failed six times each and were abandoned. With the television off, the same room gave a steady 21 dB and every frame decoded first time at the top level: 2307 bit/s for incremental redundancy and 2321 for discard, the same within one run's noise. What the television did is not pinned down. Simulated noise bursts do not reproduce the result. A simulated room with strong echo does: the top speed levels then fail at an SNR that would be ample on a radio channel.
+
+With `--learn-margin` the receiver adjusts its margin from results: up 1 dB after a failed first transmission, down a little after each success, so that a set share of first transmissions fail (15% for discard and Chase, 35% for incremental redundancy; for Chase a failed repeat adds 1 dB as well). `run_acoustic.sh` turns it on.
+
+| Simulated channel | Mode | Default margin | Learned margin |
+|---|---|---|---|
+| Room, both stations sharing it | Discard | 1406 bit/s | 2234 bit/s |
+| | Chase | 1406 bit/s | 1584 bit/s |
+| | Incremental redundancy | 1930 bit/s | 2397 bit/s |
+| Fading, 6 dB, 0.2 Hz | Discard | 519 bit/s | 515 bit/s |
+| | Chase | 671 bit/s | 611 bit/s |
+| | Incremental redundancy | 745 bit/s | 692 bit/s |
+
+Learning helps where the measured SNR misleads and costs something where it does not, so it is off by default. Chase gains least in the room, because repeats of the same bits meet the same echo. In the quiet room nothing failed, so the learned margin had nothing to do; it has not yet been tested against real interference.
 
 ## Limits
 

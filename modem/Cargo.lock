@@ -56,18 +56,18 @@ dependencies = [
 
 [[package]]
 name = "braza-channel"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "braza-core",
 ]
 
 [[package]]
 name = "braza-core"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "braza-modem"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "braza-core",
  "cpal",
