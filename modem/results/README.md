@@ -9,6 +9,7 @@ Output of `cargo run --release --example margins`, kept so the figures in the do
 | `fixed-margins.tsv` | `margins 900 2 fixed` | The released code with fixed margins from −4 to +4 dB. The tuned figures in the documents are the best margin for each mode in this file. |
 | `default-and-learned.tsv` | `margins 900 2 final` | Default fixed margins and `--learn-margin`, from the code after 0.3.0, which handles bursts better. |
 | `burst.txt` | `cargo run --release --example burst` | What one 1 s burst of noise costs, by where in the frame cycle it lands. From the code after 0.3.0. |
+| `interferer.tsv`, `interferer-before.tsv` | `margins 900 2 interferer` | A steady interfering signal inside the band, with the receiver that measures noise per carrier and with the one before it. |
 | `rooms.tsv` | `margins 600 1 room`, then `margins 600 1 finalroom` | A simulated reverberant room shared by both stations. The discard rows of the first run include the change. Its `loop` columns come from an earlier form of the learning rule that also added 1 dB for each third or later failed transmission; the `learned` rows are the released rule. |
 
 The first argument is simulated seconds per run and the second the number of channel realisations. The `readapt`, `tune` and `room` selections were used during development; `readapt` now compares the code with itself, since the change is permanent.

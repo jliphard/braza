@@ -119,15 +119,15 @@ room D/R 15 + bursts	Ir	loop0.10	1716	0.19
 room D/R 15 + bursts	Ir	loop0.20	1602	0.26
 room D/R 15 + bursts	Ir	loop0.35	1742	0.38
 room D/R 15 + bursts	Ir	loop0.50	1755	0.44
-room D/R 15	Discard	default	1406	0.20
-room D/R 15	Discard	learned	2234	0.00
-room D/R 15	Chase	default	1406	0.08
-room D/R 15	Chase	learned	1584	0.06
-room D/R 15	Ir	default	1930	0.39
-room D/R 15	Ir	learned	2397	0.21
-room D/R 15 + bursts	Discard	default	933	0.14
-room D/R 15 + bursts	Discard	learned	1417	0.05
-room D/R 15 + bursts	Chase	default	1038	0.45
-room D/R 15 + bursts	Chase	learned	1449	0.23
-room D/R 15 + bursts	Ir	default	1577	0.64
-room D/R 15 + bursts	Ir	learned	1742	0.38
+room D/R 15	Discard	default	2223	0.06
+room D/R 15	Discard	learned	2468	0.00
+room D/R 15	Chase	default	2368	0.02
+room D/R 15	Chase	learned	2358	0.03
+room D/R 15	Ir	default	2699	0.11
+room D/R 15	Ir	learned	2679	0.10
+room D/R 15 + bursts	Discard	default	1221	0.13
+room D/R 15 + bursts	Discard	learned	1381	0.01
+room D/R 15 + bursts	Chase	default	1366	0.39
+room D/R 15 + bursts	Chase	learned	1510	0.19
+room D/R 15 + bursts	Ir	default	1850	0.58
+room D/R 15 + bursts	Ir	learned	1765	0.38

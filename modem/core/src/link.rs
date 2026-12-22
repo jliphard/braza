@@ -25,6 +25,9 @@ pub const ACK_TIMEOUT: u64 = 12_000;
 /// correlation within this many samples as the start of the chirp.
 const PEAK_SEARCH: u64 = 48;
 const SCAN_STEP: u64 = 2;
+/// After a preamble that led to no readable header, the search resumes this far
+/// past where that preamble seemed to start (20 ms).
+const RESCAN: u64 = 160;
 /// Receiver's learned margin: the step up after a failure, in dB, and its limits.
 const MARGIN_UP: f32 = 1.0;
 const MARGIN_MIN: f32 = -8.0;
@@ -476,7 +479,12 @@ impl Station {
                         None => {
                             self.stats.missed += 1;
                             self.note("frame detected but header unreadable".into());
-                            self.scan = start + len as u64;
+                            // Most likely a false alarm, and the real frame may
+                            // start within the stretch just examined (a station
+                            // sharing its loudspeaker and microphone with the
+                            // other one hears the end of its own reply this
+                            // way). So look again from just past the false start.
+                            self.scan = start - CHIRP_LEN as u64 + RESCAN;
                             self.recv = RecvState::Listen;
                         }
                     }

@@ -30,9 +30,11 @@ pub const HDR_REP: usize = 6;
 pub const HDR_CELLS: usize = HDR_CODED * HDR_REP / 2;
 /// The receiver starts each FFT this many samples early, inside the cyclic
 /// prefix, so that a late timing estimate or an earlier path does no harm.
+pub const BACKOFF: usize = 24;
 /// A symbol with this many times the frame's usual noise is treated as hit by a burst.
 const BURST: f32 = 2.5;
-pub const BACKOFF: usize = 24;
+/// A carrier with this many times the usual noise is treated as hit by an interfering signal.
+const JAMMED: f32 = 2.0;
 /// Bins above the signal (3000 to 3750 Hz) used to measure the noise level.
 pub const NOISE_BINS: std::ops::Range<usize> = 96..121;
 /// Ratio of SNR per carrier to SNR measured in a 3 kHz bandwidth.
@@ -223,41 +225,87 @@ impl Ofdm {
     }
 
     /// Channel estimate for every carrier of every symbol: pilots averaged over
-    /// three symbols, then interpolated linearly across frequency. Also returns
-    /// the noise power per carrier implied by how far each pilot sits from its
-    /// three-symbol average, which, unlike the out-of-band measurement, sees
-    /// in-band interference such as echoes longer than the cyclic prefix. That
-    /// too is given for each symbol.
-    fn estimate(&self, y: &[C], nsym: usize) -> (Vec<C>, Vec<f32>) {
+    /// three symbols, then interpolated linearly across frequency.
+    ///
+    /// Also returns, for each symbol and pilot, the noise power per carrier
+    /// implied by how far the pilot sits from its three-symbol average. Unlike
+    /// the measurement above the band, this sees interference inside it. And
+    /// it returns each pilot's noise relative to the others': 1 for an
+    /// ordinary pilot, more for one sitting under an interfering signal. Such
+    /// a pilot is left out of the channel estimate, which is interpolated
+    /// across it from its neighbours.
+    fn estimate(&self, y: &[C], nsym: usize) -> (Vec<C>, Vec<f32>, [f32; NPIL]) {
         let mut hp = vec![C::ZERO; nsym * NPIL];
         for s in 0..nsym {
             for p in 0..NPIL {
                 hp[s * NPIL + p] = y[s * NUSED + p * PILOT_STEP] * self.pilots[s * NPIL + p].conj();
             }
         }
-        let mut h = vec![C::ZERO; nsym * NUSED];
-        let mut sm = [C::ZERO; NPIL];
-        let mut resid = vec![0f32; nsym];
+        let mut sm = vec![C::ZERO; nsym * NPIL];
+        let mut resid = vec![0f32; nsym * NPIL];
         for s in 0..nsym {
             let a = s.saturating_sub(1);
             let b = (s + 1).min(nsym - 1);
             for p in 0..NPIL {
-                sm[p] = (hp[a * NPIL + p] + hp[s * NPIL + p] + hp[b * NPIL + p]).scale(1.0 / 3.0);
+                let i = s * NPIL + p;
+                sm[i] = (hp[a * NPIL + p] + hp[i] + hp[b * NPIL + p]).scale(1.0 / 3.0);
                 // A pilot minus the mean of itself and two neighbours has 2/3 of the noise power.
-                resid[s] += 1.5 * (hp[s * NPIL + p] - sm[p]).norm_sqr() / NPIL as f32;
-            }
-            for c in 0..NUSED {
-                let i = (c / PILOT_STEP).min(NPIL - 2);
-                let f = (c - i * PILOT_STEP) as f32 / PILOT_STEP as f32;
-                h[s * NUSED + c] = sm[i].scale(1.0 - f) + sm[i + 1].scale(f);
+                resid[i] = 1.5 * (hp[i] - sm[i]).norm_sqr();
             }
         }
         // The first and last symbols have only one neighbour each.
         if nsym >= 3 {
-            resid[0] = resid[1];
-            resid[nsym - 1] = resid[nsym - 2];
+            for p in 0..NPIL {
+                resid[p] = resid[NPIL + p];
+                resid[(nsym - 1) * NPIL + p] = resid[(nsym - 2) * NPIL + p];
+            }
         }
-        (h, resid)
+        let mut per_pilot = [0f32; NPIL];
+        for (i, r) in resid.iter().enumerate() {
+            per_pilot[i % NPIL] += r / nsym as f32;
+        }
+        let mut sorted = per_pilot;
+        sorted.sort_by(|a, b| a.total_cmp(b));
+        let median = sorted[NPIL / 2].max(1e-12);
+        let ok: Vec<bool> = per_pilot.iter().map(|v| v / median <= JAMMED).collect();
+        let usual = (0..NPIL).filter(|&p| ok[p]).map(|p| per_pilot[p]).sum::<f32>()
+            / ok.iter().filter(|o| **o).count().max(1) as f32;
+        let mut factor = [1f32; NPIL];
+        for p in 0..NPIL {
+            if !ok[p] {
+                factor[p] = per_pilot[p] / usual.max(1e-12);
+            }
+        }
+        // For a pilot under interference, the nearest sound pilots on each side.
+        let near: Vec<(usize, usize, f32)> = (0..NPIL)
+            .map(|p| {
+                if ok[p] {
+                    return (p, p, 0.0);
+                }
+                let lo = (0..p).rev().find(|&q| ok[q]);
+                let hi = (p + 1..NPIL).find(|&q| ok[q]);
+                match (lo, hi) {
+                    (Some(l), Some(h)) => (l, h, (p - l) as f32 / (h - l) as f32),
+                    (Some(l), None) => (l, l, 0.0),
+                    (None, Some(h)) => (h, h, 0.0),
+                    (None, None) => (p, p, 0.0),
+                }
+            })
+            .collect();
+        let mut h = vec![C::ZERO; nsym * NUSED];
+        let mut row = [C::ZERO; NPIL];
+        for s in 0..nsym {
+            for p in 0..NPIL {
+                let (l, u, f) = near[p];
+                row[p] = sm[s * NPIL + l].scale(1.0 - f) + sm[s * NPIL + u].scale(f);
+            }
+            for c in 0..NUSED {
+                let i = (c / PILOT_STEP).min(NPIL - 2);
+                let f = (c - i * PILOT_STEP) as f32 / PILOT_STEP as f32;
+                h[s * NUSED + c] = row[i].scale(1.0 - f) + row[i + 1].scale(f);
+            }
+        }
+        (h, resid, factor)
     }
 
     /// Mean of `v` over the symbols not marked in `hit`.
@@ -277,22 +325,28 @@ impl Ofdm {
     /// The frame's noise is the larger of the two measurements, each averaged
     /// over the symbols that look ordinary. A symbol whose own measurement is
     /// more than `BURST` times that is given its own, larger, value, so that
-    /// what it carries counts for little when the bits are decoded.
-    fn noise(above: &[f32], inband: &[f32]) -> (Vec<f32>, Vec<bool>, f32) {
+    /// what it carries counts for little when the bits are decoded. Pilots
+    /// under an interfering signal are left out throughout.
+    fn noise(above: &[f32], resid: &[f32], pilot: &[f32; NPIL]) -> (Vec<f32>, Vec<bool>, f32) {
+        let sound = pilot.iter().filter(|f| **f == 1.0).count().max(1) as f32;
+        let inband: Vec<f32> = resid
+            .chunks(NPIL)
+            .map(|r| (0..NPIL).filter(|&p| pilot[p] == 1.0).map(|p| r[p]).sum::<f32>() / sound)
+            .collect();
         let median = |v: &[f32]| {
             let mut s = v.to_vec();
             s.sort_by(|a, b| a.total_cmp(b));
             s[s.len() / 2].max(1e-12)
         };
-        let (ma, mi) = (median(above), median(inband));
+        let (ma, mi) = (median(above), median(&inband));
         let hit: Vec<bool> = above
             .iter()
-            .zip(inband)
+            .zip(&inband)
             .map(|(a, i)| a / ma > BURST || i / mi > BURST)
             .collect();
         let (qa, qi) = (
             Self::quiet_mean(above, &hit).max(1e-12),
-            Self::quiet_mean(inband, &hit).max(1e-12),
+            Self::quiet_mean(&inband, &hit).max(1e-12),
         );
         let base = qa.max(qi);
         let per = (0..above.len())
@@ -305,6 +359,32 @@ impl Ofdm {
             })
             .collect();
         (per, hit, base)
+    }
+
+    /// Each carrier's noise relative to the usual, as far as the pilots show it:
+    /// interpolated between the pilots on either side.
+    fn carriers_from_pilots(pilot: &[f32; NPIL]) -> Vec<f32> {
+        (0..NUSED)
+            .map(|c| {
+                let i = (c / PILOT_STEP).min(NPIL - 2);
+                let f = (c - i * PILOT_STEP) as f32 / PILOT_STEP as f32;
+                pilot[i] * (1.0 - f) + pilot[i + 1] * f
+            })
+            .collect()
+    }
+
+    /// Squared distance from `z` to the nearest point of the constellation.
+    fn miss(z: C, bps: usize) -> f32 {
+        let axis = |x: f32| {
+            if bps == 2 {
+                (x.abs() - QPSK).powi(2)
+            } else {
+                QAM.iter()
+                    .map(|l| (x - l * QAM_SCALE).powi(2))
+                    .fold(f32::MAX, f32::min)
+            }
+        };
+        axis(z.re) + axis(z.im)
     }
 
     fn demap(z: C, w: f32, bps: usize, out: &mut Vec<f32>) {
@@ -321,29 +401,31 @@ impl Ofdm {
         }
     }
 
-    /// Equalised value and weight (|H|^2 / noise) of data cell `cell`.
-    fn cell(&self, y: &[C], h: &[C], noise: &[f32], cell: usize) -> (C, f32) {
-        let idx = (cell / NDAT) * NUSED + self.data_carriers[cell % NDAT];
+    /// Equalised value and weight (|H|^2 / noise) of data cell `cell`. The
+    /// noise is the symbol's, times the carrier's factor.
+    fn cell(&self, y: &[C], h: &[C], noise: &[f32], carrier: &[f32], cell: usize) -> (C, f32) {
+        let c = self.data_carriers[cell % NDAT];
+        let idx = (cell / NDAT) * NUSED + c;
         let g = h[idx].norm_sqr().max(1e-12);
         (
             (h[idx].conj() * y[idx]).scale(1.0 / g),
-            g / noise[cell / NDAT].max(1e-12),
+            g / (noise[cell / NDAT] * carrier[c]).max(1e-12),
         )
     }
 
     /// Demodulates only the header, from the first `HDR_SYMS` symbols.
     pub fn header(&self, s: &[f32]) -> Vec<f32> {
         let (y, above) = self.grid(s, HDR_SYMS);
-        let (h, inband) = self.estimate(&y, HDR_SYMS);
-        let (per, _, _) = Self::noise(&above, &inband);
-        self.header_soft(&y, &h, &per)
+        let (h, resid, pilot) = self.estimate(&y, HDR_SYMS);
+        let (per, _, _) = Self::noise(&above, &resid, &pilot);
+        self.header_soft(&y, &h, &per, &Self::carriers_from_pilots(&pilot))
     }
 
-    fn header_soft(&self, y: &[C], h: &[C], noise: &[f32]) -> Vec<f32> {
+    fn header_soft(&self, y: &[C], h: &[C], noise: &[f32], carrier: &[f32]) -> Vec<f32> {
         let mut out = vec![0f32; HDR_CODED];
         let mut tmp = Vec::with_capacity(2);
         for (i, &cell) in self.hdr_cells.iter().enumerate() {
-            let (z, w) = self.cell(y, h, noise, cell as usize);
+            let (z, w) = self.cell(y, h, noise, carrier, cell as usize);
             tmp.clear();
             Self::demap(z, w, 2, &mut tmp);
             out[(2 * i) % HDR_CODED] += tmp[0];
@@ -355,14 +437,47 @@ impl Ofdm {
     /// Demodulates a whole transmission of `nsym` symbols.
     pub fn demodulate(&mut self, s: &[f32], nsym: usize, bps: usize) -> Soft {
         let (y, above) = self.grid(s, nsym);
-        let (h, inband) = self.estimate(&y, nsym);
-        let (per, hit, noise) = Self::noise(&above, &inband);
-        let header = self.header_soft(&y, &h, &per);
+        let (h, resid, pilot) = self.estimate(&y, nsym);
+        let (per, hit, noise) = Self::noise(&above, &resid, &pilot);
         let lay = self.layout(nsym, bps);
         let (pay_cells, perm) = (lay.pay_cells.clone(), lay.perm.clone());
+        // Noise on each carrier, from how far its cells land from the nearest
+        // constellation point. The pilots are 125 Hz apart and can miss a
+        // narrow interfering signal; this cannot. A carrier well above the
+        // usual is weighed down accordingly.
+        let ones = vec![1f32; NUSED];
+        let mut off = vec![0f32; NUSED];
+        let mut count = vec![0u32; NUSED];
+        let cells = self.hdr_cells.iter().map(|c| (*c, 2)).chain(pay_cells.iter().map(|c| (*c, bps)));
+        for (cell, b) in cells {
+            let sym = cell as usize / NDAT;
+            if hit[sym] {
+                continue;
+            }
+            let c = self.data_carriers[cell as usize % NDAT];
+            let (z, _) = self.cell(&y, &h, &per, &ones, cell as usize);
+            off[c] += Self::miss(z, b) * h[sym * NUSED + c].norm_sqr();
+            count[c] += 1;
+        }
+        let mut seen: Vec<f32> = (0..NUSED)
+            .filter(|&c| count[c] > 0)
+            .map(|c| off[c] / count[c] as f32)
+            .collect();
+        seen.sort_by(|a, b| a.total_cmp(b));
+        let usual = seen.get(seen.len() / 2).copied().unwrap_or(1.0).max(1e-12);
+        let mut carrier = Self::carriers_from_pilots(&pilot);
+        for c in 0..NUSED {
+            if count[c] > 0 {
+                let r = off[c] / count[c] as f32 / usual;
+                if r > JAMMED {
+                    carrier[c] = carrier[c].max(r);
+                }
+            }
+        }
+        let header = self.header_soft(&y, &h, &per, &carrier);
         let mut by_cell = Vec::with_capacity(pay_cells.len() * bps);
         for &cell in &pay_cells {
-            let (z, w) = self.cell(&y, &h, &per, cell as usize);
+            let (z, w) = self.cell(&y, &h, &per, &carrier, cell as usize);
             Self::demap(z, w, bps, &mut by_cell);
         }
         let payload = perm.iter().map(|&p| by_cell[p as usize]).collect();
@@ -378,7 +493,7 @@ impl Ofdm {
             }
             for &c in &self.data_carriers {
                 let g = h[sym * NUSED + c].norm_sqr();
-                let gamma = (g - noise / 3.0).max(0.0) / noise.max(1e-12);
+                let gamma = (g - noise / 3.0).max(0.0) / (noise * carrier[c]).max(1e-12);
                 cap += (1.0 + gamma as f64).log2();
                 n += 1;
             }

@@ -19,6 +19,59 @@ struct Chan {
     burst_snr: Option<f32>,
     /// A shared reverberant room with this direct-to-reverberant ratio in dB.
     room: Option<f32>,
+    /// A steady interfering signal: centre in Hz, width in Hz, and how far
+    /// below the wanted signal its power is, in dB.
+    interferer: Option<(f32, f32, f32)>,
+}
+
+/// Noise confined to a narrow band: complex noise through two one-pole
+/// low-pass filters, moved up to the centre frequency.
+struct Interferer {
+    rng: Rng,
+    a: f32,
+    s1: (f32, f32),
+    s2: (f32, f32),
+    phase: f32,
+    step: f32,
+    gain: f32,
+}
+
+impl Interferer {
+    fn new(centre: f32, width: f32, below_db: f32, seed: u64) -> Interferer {
+        let a = (-std::f32::consts::PI * width / FS as f32).exp();
+        let mut i = Interferer {
+            rng: Rng::new(seed),
+            a,
+            s1: (0.0, 0.0),
+            s2: (0.0, 0.0),
+            phase: 0.0,
+            step: 2.0 * std::f32::consts::PI * centre / FS as f32,
+            gain: 1.0,
+        };
+        // Set the level by measurement.
+        let mut p = 0.0f64;
+        for _ in 0..4 * FS {
+            let v = i.next();
+            p += (v * v) as f64;
+        }
+        let rms = (p / (4 * FS) as f64).sqrt() as f32;
+        i.gain = TX_RMS * 10f32.powf(-below_db / 20.0) / rms;
+        i
+    }
+    fn next(&mut self) -> f32 {
+        let (x, y) = (self.rng.gauss() as f32, self.rng.gauss() as f32);
+        self.s1 = (self.a * self.s1.0 + (1.0 - self.a) * x, self.a * self.s1.1 + (1.0 - self.a) * y);
+        self.s2 = (self.a * self.s2.0 + (1.0 - self.a) * self.s1.0, self.a * self.s2.1 + (1.0 - self.a) * self.s1.1);
+        self.phase = (self.phase + self.step) % (2.0 * std::f32::consts::PI);
+        self.gain * (self.s2.0 * self.phase.cos() - self.s2.1 * self.phase.sin())
+    }
+    fn add(&mut self, a: &mut [f32], b: &mut [f32]) {
+        for (x, y) in a.iter_mut().zip(b.iter_mut()) {
+            let v = self.next();
+            *x += v;
+            *y += v;
+        }
+    }
 }
 
 /// Direct sound plus an exponentially decaying tail of random reflections.
@@ -82,6 +135,7 @@ fn run(ch: Chan, mode: Mode, margin: f32, policy: Policy, seed: u64, secs: f64) 
     let mut to_a = Watterson::new(ch.snr, ch.doppler, 1.0, 1000 + seed, 100 + seed);
     let mut to_b = Watterson::new(ch.snr, ch.doppler, 1.0, 1000 + seed, 200 + seed);
     let mut bursts = ch.burst_snr.map(|s| Bursts::new(s, 300 + seed));
+    let mut interferer = ch.interferer.map(|(f, w, d)| Interferer::new(f, w, d, 500 + seed));
     let (mut tx_a, mut tx_b) = (vec![0f32; BLOCK], vec![0f32; BLOCK]);
     let (mut rx_a, mut rx_b) = (vec![0f32; BLOCK], vec![0f32; BLOCK]);
     let mut got = 0usize;
@@ -110,6 +164,9 @@ fn run(ch: Chan, mode: Mode, margin: f32, policy: Policy, seed: u64, secs: f64) 
         if let Some(bu) = &mut bursts {
             bu.add(&mut rx_a, &mut rx_b);
         }
+        if let Some(it) = &mut interferer {
+            it.add(&mut rx_a, &mut rx_b);
+        }
         a.process(&rx_a, &mut tx_a);
         b.process(&rx_b, &mut tx_b);
         let d = b.take_data();
@@ -127,31 +184,42 @@ fn main() {
     let seeds: u64 = args.get(2).map_or(2, |s| s.parse().unwrap());
     let which = args.get(3).map_or("all", |s| s.as_str()).to_string();
     let mut chans = vec![
-        Chan { name: "steady  8 dB", snr: 8.0, doppler: 0.0, burst_snr: None, room: None },
-        Chan { name: "steady 14 dB", snr: 14.0, doppler: 0.0, burst_snr: None, room: None },
-        Chan { name: "steady 20 dB", snr: 20.0, doppler: 0.0, burst_snr: None, room: None },
-        Chan { name: "bursts 20/8 dB", snr: 20.0, doppler: 0.0, burst_snr: Some(8.0), room: None },
-        Chan { name: "bursts 12/2 dB", snr: 12.0, doppler: 0.0, burst_snr: Some(2.0), room: None },
+        Chan { name: "steady  8 dB", snr: 8.0, doppler: 0.0, burst_snr: None, room: None, interferer: None },
+        Chan { name: "steady 14 dB", snr: 14.0, doppler: 0.0, burst_snr: None, room: None, interferer: None },
+        Chan { name: "steady 20 dB", snr: 20.0, doppler: 0.0, burst_snr: None, room: None, interferer: None },
+        Chan { name: "bursts 20/8 dB", snr: 20.0, doppler: 0.0, burst_snr: Some(8.0), room: None, interferer: None },
+        Chan { name: "bursts 12/2 dB", snr: 12.0, doppler: 0.0, burst_snr: Some(2.0), room: None, interferer: None },
     ];
     if which == "room" {
         chans = vec![
-            Chan { name: "room D/R 10", snr: 25.0, doppler: 0.0, burst_snr: None, room: Some(10.0) },
-            Chan { name: "room D/R 15", snr: 25.0, doppler: 0.0, burst_snr: None, room: Some(15.0) },
-            Chan { name: "room D/R 20", snr: 25.0, doppler: 0.0, burst_snr: None, room: Some(20.0) },
-            Chan { name: "room D/R 15 + bursts", snr: 25.0, doppler: 0.0, burst_snr: Some(10.0), room: Some(15.0) },
+            Chan { name: "room D/R 10", snr: 25.0, doppler: 0.0, burst_snr: None, room: Some(10.0), interferer: None },
+            Chan { name: "room D/R 15", snr: 25.0, doppler: 0.0, burst_snr: None, room: Some(15.0), interferer: None },
+            Chan { name: "room D/R 20", snr: 25.0, doppler: 0.0, burst_snr: None, room: Some(20.0), interferer: None },
+            Chan { name: "room D/R 15 + bursts", snr: 25.0, doppler: 0.0, burst_snr: Some(10.0), room: Some(15.0), interferer: None },
+        ];
+    }
+    if which == "interferer" {
+        let c = |name, snr, doppler, i| Chan { name, snr, doppler, burst_snr: None, room: None, interferer: Some(i) };
+        chans = vec![
+            c("steady 20 dB, 100 Hz wide at 1000 Hz, equal power", 20.0, 0.0, (1000.0, 100.0, 0.0)),
+            c("steady 20 dB, 100 Hz wide at 1000 Hz, 10 dB down", 20.0, 0.0, (1000.0, 100.0, 10.0)),
+            c("steady 20 dB, 10 Hz wide at 1203 Hz, equal power", 20.0, 0.0, (1203.0, 10.0, 0.0)),
+            c("steady 20 dB, 500 Hz wide at 900 Hz, 3 dB down", 20.0, 0.0, (900.0, 500.0, 3.0)),
+            c("fading 6 dB 0.2 Hz, 100 Hz wide at 1000 Hz, equal power", 6.0, 0.2, (1000.0, 100.0, 0.0)),
+            c("fading 12 dB 0.2 Hz, 100 Hz wide at 1500 Hz, equal power", 12.0, 0.2, (1500.0, 100.0, 0.0)),
         ];
     }
     if which == "tuneroom" || which == "finalroom" {
         chans = vec![
-            Chan { name: "room D/R 15", snr: 25.0, doppler: 0.0, burst_snr: None, room: Some(15.0) },
-            Chan { name: "room D/R 15 + bursts", snr: 25.0, doppler: 0.0, burst_snr: Some(10.0), room: Some(15.0) },
+            Chan { name: "room D/R 15", snr: 25.0, doppler: 0.0, burst_snr: None, room: Some(15.0), interferer: None },
+            Chan { name: "room D/R 15 + bursts", snr: 25.0, doppler: 0.0, burst_snr: Some(10.0), room: Some(15.0), interferer: None },
         ];
     }
     for (snr, sn) in [(0.0, " 0"), (6.0, " 6"), (12.0, "12")] {
-        if which.contains("room") { break; }
+        if which.contains("room") || which == "interferer" { break; }
         for (d, dn) in [(0.1, "0.1"), (0.2, "0.2"), (1.0, "1.0")] {
             let name: &'static str = Box::leak(format!("fading {sn} dB {dn} Hz").into_boxed_str());
-            chans.push(Chan { name, snr, doppler: d, burst_snr: None, room: None });
+            chans.push(Chan { name, snr, doppler: d, burst_snr: None, room: None, interferer: None });
         }
     }
     let mut pols: Vec<(String, Option<f32>, Policy, bool)> = Vec::new();
@@ -171,7 +239,7 @@ fn main() {
             pols.push((format!("L{t:.2}/d{d:.0}"), None, Policy::Loop { target: t, deep: d }, false));
         }
     }
-    if which == "final" || which == "finalroom" {
+    if which == "final" || which == "finalroom" || which == "interferer" {
         pols.push(("default".into(), None, Policy::Fixed, false));
         pols.push(("learned".into(), None, Policy::Auto, false));
     }

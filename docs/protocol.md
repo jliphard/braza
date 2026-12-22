@@ -274,7 +274,8 @@ These describe the reference receiver. Other designs are free to differ.
 - The channel is estimated at the pilots, averaged over three symbols, and interpolated linearly across frequency. This limits usable delay spread to about 4 ms.
 - Noise is measured two ways and the larger value is used: in bins 96 to 120 (3000 to 3750 Hz), above the signal, and from how far each pilot sits from its three-symbol average. The second sees interference inside the band, such as echoes longer than the cyclic prefix.
 - Both noise measurements are also taken for each symbol. A symbol whose own noise is more than 2.5 times the frame's usual value is treated as hit by a burst: its cells are weighed by its own noise, so they count for little in decoding and in what is stored for combining, and it is left out of the reported SNR.
-- SNR is reported as the SNR that would give the same average capacity over all data cells, divided by 1.574 to refer it to 3 kHz.
+- Noise is also judged for each carrier. A pilot whose average distance from its three-symbol mean is more than twice the median pilot's is taken to sit under an interfering signal: it is left out of the channel estimate, which is interpolated across it. Each data carrier's cells are compared with the nearest constellation point, and a carrier more than twice the median is weighed by its own noise.
+- SNR is reported as the SNR that would give the same average capacity over all data cells, each at its own carrier's noise, divided by 1.574 to refer it to 3 kHz.
 - Acknowledgement tones are detected by energy alone. The message with the largest total energy over its eight tones wins if it has at least 1.5 times the energy of the runner-up.
 
 ## 15. Not yet specified

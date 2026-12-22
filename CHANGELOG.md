@@ -8,7 +8,24 @@ All notable changes to Braza are recorded here. Versions below 1.0 make no promi
 
 - The receiver weighs each symbol by its own noise. Until now one noise figure covered a whole frame, so the symbols hit by a short burst of interference were trusted as much as the clean ones. Their wrong values spoiled the frame, and in the combining modes they spoiled the stored copy that later transmissions were added to. A symbol with more than 2.5 times the frame's usual noise is now given its own, larger, noise figure.
 - The SNR the receiver reports leaves out symbols hit by a burst. A frame that lost one second to a burst used to report about −5 dB on a 20 dB channel, and the receiver then asked for the slowest level.
+- After a preamble that leads to no readable header, the receiver resumes its search 20 ms past the false start. It used to skip the whole header length, 1.24 s, and so missed a real frame starting inside that stretch.
+- Tests that fail if one burst costs more than about one frame, or if a station that hears its own reply late leaves the next frame unanswered.
 - `examples/burst.rs` measures what one burst costs at each point of the frame cycle. Its output is in `modem/results/burst.txt`.
+
+### Narrow interfering signals
+
+- The receiver measures noise for each carrier as well as for each symbol. It used one figure for all 61 carriers, so a signal spoiling three or four of them was trusted like the rest. A steady signal 100 Hz wide and as strong as the wanted signal cut a 20 dB channel from 2900 bit/s to between 60 and 122; it now leaves 811 to 1633. A carrier 10 Hz wide left 4 to 42 bit/s and now leaves 769 to 1446.
+- A pilot under an interfering signal is left out of the channel estimate, and the reported SNR counts each carrier at its own noise.
+- Fading, steady and burst channels without such a signal are unchanged. The simulated room gains 8 to 43%.
+- `margins ... interferer` runs these cases; results are in `modem/results/interferer.tsv`, with the earlier receiver's in `interferer-before.tsv`. A test fails if a strong tone in the band stops the link.
+- Open: under a strong steady interferer discard beats Chase, which is not yet understood.
+
+### What went wrong in the room
+
+- Two stations sharing a loudspeaker and microphone hear their own transmissions a little late. The last 15 ms of a "not accepted" reply asking for level 10 passes for a frame preamble. The receiver then spent 1.24 s reading a header that was not there, and the sender's real repeat, which began inside that stretch, went unanswered. In a run with a television playing, six of eight "not accepted" replies were followed by exactly this: 22 transmissions for 8 packets.
+- This cost the modes that repeat most. It explains much of the room result reported in 0.2.0 and 0.3.0, and most of what the simulated room was showing, which 0.3.0 put down to echo. In the simulated room, with default margins, discard goes from 1376 to 1863 bit/s, Chase from 1406 to 1653 and incremental redundancy from 1930 to 2492.
+- Measured in the same room with the television on, before and after: 1067 bit/s with 22 transmissions for 8 packets, then 1957 bit/s with 12. The false starts still happen, four in the second run, but each real frame was read 0.4 s later and none went unanswered.
+- It does not arise between two radios, where a station does not hear itself. Fading, steady and burst channels are unchanged to the last digit.
 
 ### Measured
 

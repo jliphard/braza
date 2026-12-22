@@ -291,7 +291,55 @@ An earlier version of this table showed 55% and 67% for incremental redundancy. 
 
 Two things showed up that the earlier models could not show. At 0 dB, 2 to 4% of transmissions drew no acknowledgement, because a deep fade hid the frame or the reply; the link recovered each time. And the combining modes are far less sensitive to the margin. Chase stays within about 10% of its best across a 3 dB range of margins, while the baseline at 6 dB loses about 20% of its throughput when its margin is 2 dB too small.
 
-[The protocol specification](protocol.md) defines what the modem transmits and [the interface specification](interface.md) how programs connect to it. The modem can also run through a computer's loudspeaker and microphone. A room is a different channel from HF and is used here only as a bench. In a first test through a real room, with a television playing and default margins, the baseline was twice as fast as either combining mode. With the television off, the same room gave a steady 21 dB and every frame decoded first time at the top level: 2307 bit/s for incremental redundancy and 2321 for discard, the same within one run's noise. So the losses came with the interference, when the measured SNR swung between 12 and 21 dB from one frame to the next, and not from the room alone. The cause is not pinned down: simulated bursts of noise do not reproduce it, and a simulated room with strong echo does, because echo makes the top speed levels less reliable than the measured SNR suggests and plain repeats do not help against an echo that arrives identically every time. For such channels the receiver can steer its margin from results, raising it after each failed first transmission and lowering it slowly after each success. In the simulated room this lifts incremental redundancy from 1930 to 2400 bit/s. On fading channels the same rule costs incremental redundancy up to 9% against a well-chosen fixed margin, so it is an option and not the default. Carrier frequency and sample rate are still assumed exact.
+[The protocol specification](protocol.md) defines what the modem transmits and [the interface specification](interface.md) how programs connect to it. The modem can also run through a computer's loudspeaker and microphone. A room is a different channel from HF and is used here only as a bench. In a first test through a real room, with a television playing and default margins, the baseline was twice as fast as either combining mode. With the television off, the same room gave a steady 21 dB and every frame decoded first time at the top level: 2307 bit/s for incremental redundancy and 2321 for discard, the same within one run's noise. So the losses came with the interference and not from the room alone. A frame-by-frame log found the main cause, and it was a fault of the bench and not of the scheme. Stations that share a loudspeaker and microphone hear their own replies a little late, and the last 15 ms of one "not accepted" reply passed for a frame preamble. The receiver spent 1.24 s reading a header that was not there and missed the real repeat that began meanwhile, six times in eight. Every failed frame therefore cost a timeout and a second repeat, which hurt the modes that run closest to failure. The receiver now resumes its search at once after a false start, and in a simulated room with default margins incremental redundancy rises from 1930 to 2490 bit/s and the baseline from 1380 to 1860. Two radios do not hear themselves, so the fading results are untouched. The receiver can also steer its margin from results, as an option; on fading channels that costs incremental redundancy up to 9% against a well-chosen fixed margin. Carrier frequency and sample rate are still assumed exact.
+
+## Interference in bursts
+
+A receiver that uses one noise figure for a whole frame loses twice as much to a short burst of interference as it needs to. The channel model above holds only steady noise, and HF also carries interference lasting a second or two, such as static crashes and passing signals.
+
+The test puts one second of noise, 10 dB stronger than the signal, onto a steady 20 dB channel, at each point of the 6.5 s frame cycle.
+
+| Mode | Cost of one burst, one noise figure per frame | Cost with noise measured per symbol |
+| --- | --- | --- |
+| Discard | 12 s | 6 s |
+| Chase | 6 s | 6 s |
+| Incremental redundancy | 12 s | 2 to 6 s |
+
+Two things went wrong with a single noise figure. The spoiled second was trusted as much as the four clean ones, and in the combining modes its wrong values were stored and added to every later transmission, so incremental redundancy needed three more transmissions to recover. And the frame's reported SNR fell from 20 dB to −5 dB, so the receiver asked for the slowest speed level and the baseline spent a whole frame carrying 100 bytes.
+
+The receiver now measures noise for each symbol. A symbol with more than 2.5 times the frame's usual noise is weighed by its own noise, so it counts for little in decoding and in what is stored, and it is left out of the reported SNR. A burst then acts as an erasure, which is what a code is for.
+
+With bursts that keep arriving (3 s long on average, 8 s apart on average), default margins:
+
+| Channel | Discard | Chase | Incremental redundancy |
+| --- | --- | --- | --- |
+| 20 dB, falling to 8 dB in bursts | 1673 bit/s | 2040 bit/s (+22%) | 2251 bit/s (+35%) |
+| 12 dB, falling to 2 dB in bursts | 1123 bit/s | 1301 bit/s (+16%) | 1547 bit/s (+38%) |
+
+Measuring per symbol raised these figures by 7 to 50% and left steady and fading channels unchanged within 2%. The gain of incremental redundancy here has the same root as on a fading channel: the sender cannot know in advance which part of a frame will be lost, and sending a little more is cheaper than sending it all again.
+
+The bursts are Gaussian noise, the same at both stations. A burst that covers a frame's preamble or most of its header still loses the frame. None of this has been tested against real interference. `cargo run --release --example burst` repeats the single-burst test, and `modem/results` holds both sets of figures.
+
+### A narrow interfering signal
+
+The same fault existed along the other axis. The receiver used one noise figure for all 61 carriers, so a signal that spoiled three or four of them was trusted like the rest. HF bands are full of such signals: carriers, Morse, teletype.
+
+A steady 20 dB channel with an interfering signal as strong as the whole wanted signal, default margins:
+
+| Interfering signal | Mode | One noise figure for all carriers | Noise measured per carrier |
+| --- | --- | --- | --- |
+| 100 Hz wide at 1000 Hz | Discard | 60 bit/s | 1633 bit/s |
+| | Chase | 118 bit/s | 811 bit/s |
+| | Incremental redundancy | 122 bit/s | 1441 bit/s |
+| 10 Hz wide at 1203 Hz | Discard | 4 bit/s | 1390 bit/s |
+| | Chase | 18 bit/s | 769 bit/s |
+| | Incremental redundancy | 42 bit/s | 1446 bit/s |
+
+Without interference this channel carries 2900 bit/s, so a signal covering a twentieth of the band had cost 95% of the throughput and now costs about half. The receiver measures each carrier's noise two ways. A pilot sitting far from its own average marks interference at that pilot, and such a pilot is left out of the channel estimate. And each data carrier's cells are compared with the nearest constellation point, which catches a signal too narrow to touch a pilot. A carrier with more than twice the usual noise is weighed down by that much, and the reported SNR counts it at its true worth.
+
+On a fading channel at 12 dB the same interfering signal used to leave 59 to 92 bit/s and now leaves 381, 398 and 747 for discard, Chase and incremental redundancy. Fading, steady and burst channels without such a signal are unchanged, and the simulated room, whose echoes also load some carriers more than others, gains 8 to 43%.
+
+The modes no longer rank as they do elsewhere: discard beats Chase under a strong steady interferer, and that is not yet understood. The interfering signal is filtered noise, the same at both stations, and none of this has been tested on the air.
 
 ## Limits
 
