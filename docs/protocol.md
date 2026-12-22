@@ -273,6 +273,7 @@ These describe the reference receiver. Other designs are free to differ.
 - Each symbol's FFT starts 24 samples (3 ms) before the body, inside the cyclic prefix, and the resulting phase slope is removed. This tolerates a late timing estimate and a path that arrives earlier than the one detected.
 - The channel is estimated at the pilots, averaged over three symbols, and interpolated linearly across frequency. This limits usable delay spread to about 4 ms.
 - Noise is measured two ways and the larger value is used: in bins 96 to 120 (3000 to 3750 Hz), above the signal, and from how far each pilot sits from its three-symbol average. The second sees interference inside the band, such as echoes longer than the cyclic prefix.
+- Both noise measurements are also taken for each symbol. A symbol whose own noise is more than 2.5 times the frame's usual value is treated as hit by a burst: its cells are weighed by its own noise, so they count for little in decoding and in what is stored for combining, and it is left out of the reported SNR.
 - SNR is reported as the SNR that would give the same average capacity over all data cells, divided by 1.574 to refer it to 3 kHz.
 - Acknowledgement tones are detected by energy alone. The message with the largest total energy over its eight tones wins if it has at least 1.5 times the energy of the runner-up.
 

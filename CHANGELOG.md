@@ -2,6 +2,20 @@
 
 All notable changes to Braza are recorded here. Versions below 1.0 make no promise of compatibility: the protocol and the interfaces will change.
 
+## Unreleased
+
+### Modem
+
+- The receiver weighs each symbol by its own noise. Until now one noise figure covered a whole frame, so the symbols hit by a short burst of interference were trusted as much as the clean ones. Their wrong values spoiled the frame, and in the combining modes they spoiled the stored copy that later transmissions were added to. A symbol with more than 2.5 times the frame's usual noise is now given its own, larger, noise figure.
+- The SNR the receiver reports leaves out symbols hit by a burst. A frame that lost one second to a burst used to report about −5 dB on a 20 dB channel, and the receiver then asked for the slowest level.
+- `examples/burst.rs` measures what one burst costs at each point of the frame cycle. Its output is in `modem/results/burst.txt`.
+
+### Measured
+
+- One 1 s burst on a steady 20 dB channel used to cost about 12 s in discard mode (a failed frame, then a frame at the slowest level) and about 12 s with incremental redundancy (three further transmissions). It now costs one frame, 6 s, in discard mode, and 2 to 6 s with incremental redundancy. Chase is unchanged at 6 s.
+- On channels with repeated bursts, throughput rises by 7 to 50%. On steady and fading channels it is unchanged within 2%. `modem/results/default-and-learned.tsv` is updated; the 0.3.0 values are in that release.
+- With repeated bursts, incremental redundancy carries 35 to 38% more than discard (2251 against 1673 bit/s, and 1547 against 1123).
+
 ## 0.3.0 (2026-12-21)
 
 A fairer baseline, corrected figures, and corrections to what 0.2.0 said about the room. Simulation and bench use only; not for use on the air.

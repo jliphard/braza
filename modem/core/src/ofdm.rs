@@ -30,6 +30,8 @@ pub const HDR_REP: usize = 6;
 pub const HDR_CELLS: usize = HDR_CODED * HDR_REP / 2;
 /// The receiver starts each FFT this many samples early, inside the cyclic
 /// prefix, so that a late timing estimate or an earlier path does no harm.
+/// A symbol with this many times the frame's usual noise is treated as hit by a burst.
+const BURST: f32 = 2.5;
 pub const BACKOFF: usize = 24;
 /// Bins above the signal (3000 to 3750 Hz) used to measure the noise level.
 pub const NOISE_BINS: std::ops::Range<usize> = 96..121;
@@ -197,12 +199,13 @@ impl Ofdm {
         out
     }
 
-    /// Carrier values for `nsym` symbols and the noise power per carrier.
+    /// Carrier values for `nsym` symbols and, for each symbol, the noise power
+    /// per carrier measured above the band.
     /// `s` starts at the first sample of the first symbol's cyclic prefix.
-    fn grid(&self, s: &[f32], nsym: usize) -> (Vec<C>, f32) {
+    fn grid(&self, s: &[f32], nsym: usize) -> (Vec<C>, Vec<f32>) {
         let norm = 1.0 / (self.amp * NFFT as f32 / 2.0);
         let mut y = Vec::with_capacity(nsym * NUSED);
-        let mut noise = 0.0f64;
+        let mut noise = Vec::with_capacity(nsym);
         let mut x = vec![C::ZERO; NFFT];
         for i in 0..nsym {
             let w = &s[i * SYM + NCP - BACKOFF..][..NFFT];
@@ -213,19 +216,19 @@ impl Ofdm {
             for c in 0..NUSED {
                 y.push(x[BIN0 + c].scale(norm) * self.derot[c]);
             }
-            noise += NOISE_BINS
-                .map(|b| (x[b].norm_sqr() * norm * norm) as f64)
-                .sum::<f64>();
+            let n: f32 = NOISE_BINS.map(|b| x[b].norm_sqr() * norm * norm).sum();
+            noise.push(n / NOISE_BINS.len() as f32);
         }
-        (y, (noise / (nsym * NOISE_BINS.len()) as f64) as f32)
+        (y, noise)
     }
 
     /// Channel estimate for every carrier of every symbol: pilots averaged over
     /// three symbols, then interpolated linearly across frequency. Also returns
     /// the noise power per carrier implied by how far each pilot sits from its
     /// three-symbol average, which, unlike the out-of-band measurement, sees
-    /// in-band interference such as echoes longer than the cyclic prefix.
-    fn estimate(&self, y: &[C], nsym: usize) -> (Vec<C>, f32) {
+    /// in-band interference such as echoes longer than the cyclic prefix. That
+    /// too is given for each symbol.
+    fn estimate(&self, y: &[C], nsym: usize) -> (Vec<C>, Vec<f32>) {
         let mut hp = vec![C::ZERO; nsym * NPIL];
         for s in 0..nsym {
             for p in 0..NPIL {
@@ -234,15 +237,14 @@ impl Ofdm {
         }
         let mut h = vec![C::ZERO; nsym * NUSED];
         let mut sm = [C::ZERO; NPIL];
-        let mut resid = 0.0f64;
+        let mut resid = vec![0f32; nsym];
         for s in 0..nsym {
             let a = s.saturating_sub(1);
             let b = (s + 1).min(nsym - 1);
             for p in 0..NPIL {
                 sm[p] = (hp[a * NPIL + p] + hp[s * NPIL + p] + hp[b * NPIL + p]).scale(1.0 / 3.0);
-                if s > 0 && s + 1 < nsym {
-                    resid += (hp[s * NPIL + p] - sm[p]).norm_sqr() as f64;
-                }
+                // A pilot minus the mean of itself and two neighbours has 2/3 of the noise power.
+                resid[s] += 1.5 * (hp[s * NPIL + p] - sm[p]).norm_sqr() / NPIL as f32;
             }
             for c in 0..NUSED {
                 let i = (c / PILOT_STEP).min(NPIL - 2);
@@ -250,9 +252,59 @@ impl Ofdm {
                 h[s * NUSED + c] = sm[i].scale(1.0 - f) + sm[i + 1].scale(f);
             }
         }
-        // A pilot minus the mean of itself and two neighbours has 2/3 of the noise power.
-        let noise = 1.5 * resid / ((nsym.max(3) - 2) * NPIL) as f64;
-        (h, noise as f32)
+        // The first and last symbols have only one neighbour each.
+        if nsym >= 3 {
+            resid[0] = resid[1];
+            resid[nsym - 1] = resid[nsym - 2];
+        }
+        (h, resid)
+    }
+
+    /// Mean of `v` over the symbols not marked in `hit`.
+    fn quiet_mean(v: &[f32], hit: &[bool]) -> f32 {
+        let (mut sum, mut n) = (0.0f64, 0usize);
+        for (x, h) in v.iter().zip(hit) {
+            if !h {
+                sum += *x as f64;
+                n += 1;
+            }
+        }
+        (sum / n.max(1) as f64) as f32
+    }
+
+    /// Noise power per carrier for each symbol, and which symbols a burst hit.
+    ///
+    /// The frame's noise is the larger of the two measurements, each averaged
+    /// over the symbols that look ordinary. A symbol whose own measurement is
+    /// more than `BURST` times that is given its own, larger, value, so that
+    /// what it carries counts for little when the bits are decoded.
+    fn noise(above: &[f32], inband: &[f32]) -> (Vec<f32>, Vec<bool>, f32) {
+        let median = |v: &[f32]| {
+            let mut s = v.to_vec();
+            s.sort_by(|a, b| a.total_cmp(b));
+            s[s.len() / 2].max(1e-12)
+        };
+        let (ma, mi) = (median(above), median(inband));
+        let hit: Vec<bool> = above
+            .iter()
+            .zip(inband)
+            .map(|(a, i)| a / ma > BURST || i / mi > BURST)
+            .collect();
+        let (qa, qi) = (
+            Self::quiet_mean(above, &hit).max(1e-12),
+            Self::quiet_mean(inband, &hit).max(1e-12),
+        );
+        let base = qa.max(qi);
+        let per = (0..above.len())
+            .map(|s| {
+                if hit[s] {
+                    base * (above[s] / qa).max(inband[s] / qi)
+                } else {
+                    base
+                }
+            })
+            .collect();
+        (per, hit, base)
     }
 
     fn demap(z: C, w: f32, bps: usize, out: &mut Vec<f32>) {
@@ -270,23 +322,24 @@ impl Ofdm {
     }
 
     /// Equalised value and weight (|H|^2 / noise) of data cell `cell`.
-    fn cell(&self, y: &[C], h: &[C], noise: f32, cell: usize) -> (C, f32) {
+    fn cell(&self, y: &[C], h: &[C], noise: &[f32], cell: usize) -> (C, f32) {
         let idx = (cell / NDAT) * NUSED + self.data_carriers[cell % NDAT];
         let g = h[idx].norm_sqr().max(1e-12);
         (
             (h[idx].conj() * y[idx]).scale(1.0 / g),
-            g / noise.max(1e-12),
+            g / noise[cell / NDAT].max(1e-12),
         )
     }
 
     /// Demodulates only the header, from the first `HDR_SYMS` symbols.
     pub fn header(&self, s: &[f32]) -> Vec<f32> {
-        let (y, out_of_band) = self.grid(s, HDR_SYMS);
-        let (h, in_band) = self.estimate(&y, HDR_SYMS);
-        self.header_soft(&y, &h, out_of_band.max(in_band))
+        let (y, above) = self.grid(s, HDR_SYMS);
+        let (h, inband) = self.estimate(&y, HDR_SYMS);
+        let (per, _, _) = Self::noise(&above, &inband);
+        self.header_soft(&y, &h, &per)
     }
 
-    fn header_soft(&self, y: &[C], h: &[C], noise: f32) -> Vec<f32> {
+    fn header_soft(&self, y: &[C], h: &[C], noise: &[f32]) -> Vec<f32> {
         let mut out = vec![0f32; HDR_CODED];
         let mut tmp = Vec::with_capacity(2);
         for (i, &cell) in self.hdr_cells.iter().enumerate() {
@@ -301,22 +354,28 @@ impl Ofdm {
 
     /// Demodulates a whole transmission of `nsym` symbols.
     pub fn demodulate(&mut self, s: &[f32], nsym: usize, bps: usize) -> Soft {
-        let (y, out_of_band) = self.grid(s, nsym);
-        let (h, in_band) = self.estimate(&y, nsym);
-        let noise = out_of_band.max(in_band);
-        let header = self.header_soft(&y, &h, noise);
+        let (y, above) = self.grid(s, nsym);
+        let (h, inband) = self.estimate(&y, nsym);
+        let (per, hit, noise) = Self::noise(&above, &inband);
+        let header = self.header_soft(&y, &h, &per);
         let lay = self.layout(nsym, bps);
         let (pay_cells, perm) = (lay.pay_cells.clone(), lay.perm.clone());
         let mut by_cell = Vec::with_capacity(pay_cells.len() * bps);
         for &cell in &pay_cells {
-            let (z, w) = self.cell(&y, &h, noise, cell as usize);
+            let (z, w) = self.cell(&y, &h, &per, cell as usize);
             Self::demap(z, w, bps, &mut by_cell);
         }
         let payload = perm.iter().map(|&p| by_cell[p as usize]).collect();
         // Effective SNR: average the capacity of every data carrier, then invert.
+        // Symbols hit by a burst are left out: the figure is used to choose
+        // the next frame's level, and a burst says little about the next frame.
+        let all_hit = hit.iter().all(|h| *h);
         let mut cap = 0.0f64;
         let mut n = 0usize;
         for sym in 0..nsym {
+            if hit[sym] && !all_hit {
+                continue;
+            }
             for &c in &self.data_carriers {
                 let g = h[sym * NUSED + c].norm_sqr();
                 let gamma = (g - noise / 3.0).max(0.0) / noise.max(1e-12);
