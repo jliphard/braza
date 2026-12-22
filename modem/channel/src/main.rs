@@ -1,19 +1,19 @@
-//! braza-channel: a simulated HF channel between two modems.
+//! ratchet-channel: a simulated HF channel between two modems.
 //!
 //! Listens on a TCP port and waits for two modems to connect. It then acts as
 //! the clock: on every tick it sends each modem a block of received audio and
 //! reads back a block of transmitted audio. What one modem transmits reaches
 //! the other through two fading paths plus noise. See docs/interface.md.
 
-use braza_core::channel::Watterson;
-use braza_core::{BLOCK, FS};
+use ratchet_core::channel::Watterson;
+use ratchet_core::{BLOCK, FS};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::time::{Duration, Instant};
 
 /// A modem opens with these six bytes, then its station number (0 or 1) and
 /// the block size in samples.
-const HELLO: &[u8; 6] = b"BRAZA\x01";
+const HELLO: &[u8; 6] = b"RATCH\x02";
 
 struct Args {
     port: u16,
@@ -27,7 +27,7 @@ struct Args {
 
 fn usage() -> ! {
     eprintln!(
-        "braza-channel [--port 7355] [--snr DB] [--doppler HZ] [--delay-ms MS] [--seed N] [--realtime] [--quiet]\n\
+        "ratchet-channel [--port 7355] [--snr DB] [--doppler HZ] [--delay-ms MS] [--seed N] [--realtime] [--quiet]\n\
          \n\
          --snr       signal-to-noise ratio in dB, measured in 3 kHz (default 10)\n\
          --doppler   Doppler spread in Hz; 0 gives a steady single path (default 0.5)\n\

@@ -1,4 +1,4 @@
-"""Sensitivity runs for the Braza link simulator.
+"""Sensitivity runs for the Ratchet link simulator.
 
 Varies, one at a time, the assumptions the main grid holds fixed:
   - the channel realisation (five seeds), to size the noise on every figure
@@ -16,7 +16,7 @@ import os
 import sys
 from multiprocessing import Pool
 
-import braza_sim as b
+import ratchet_sim as b
 
 BW = 2300
 FDS = [0.05, 0.1, 0.2, 0.5, 1.0]

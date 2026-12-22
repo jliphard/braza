@@ -1,4 +1,4 @@
-//! Braza core: everything the modem and the channel simulator share.
+//! Ratchet core: everything the modem and the channel simulator share.
 //!
 //! The crate has no dependencies. Modules, from the bottom up:
 //! `rng`, `cplx`, `fft` (small utilities), `fec` (convolutional code, Viterbi,

@@ -4,10 +4,10 @@
 //!
 //!     cargo run --release --example tables
 
-use braza_core::ack::codebook;
-use braza_core::fec::send_order;
-use braza_core::frame::{capacity, info_bits, LEVELS, THRESHOLDS};
-use braza_core::rng::Rng;
+use ratchet_core::ack::codebook;
+use ratchet_core::fec::send_order;
+use ratchet_core::frame::{capacity, info_bits, LEVELS, THRESHOLDS};
+use ratchet_core::rng::Rng;
 
 fn main() {
     println!("Acknowledgement tone sequences (message: eight tone numbers)");

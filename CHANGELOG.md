@@ -1,8 +1,17 @@
 # Changelog
 
-All notable changes to Braza are recorded here. Versions below 1.0 make no promise of compatibility: the protocol and the interfaces will change.
+All notable changes to Ratchet are recorded here. The project was called Braza up to release 0.3.0, and entries from that time keep the names then in use. Versions below 1.0 make no promise of compatibility: the protocol and the interfaces will change.
 
-## Unreleased
+## 0.4.0 (2026-12-22)
+
+The project is renamed Ratchet, and the receiver learns to cope with interference. Simulation and bench use only; not for use on the air.
+
+### Renamed
+
+- The project is now Ratchet, and the repository is `jliphard/ratchet-hf`. A ratchet turns one way only: a failed transmission is kept and built on. The earlier name leaned on another modem's; this one describes what the modem does. Nothing is encrypted.
+- The programs are `ratchet-modem` and `ratchet-channel`, and the library is `ratchet-core`. `sim/braza_sim.py` is `sim/ratchet_sim.py`.
+- The audio socket's opening bytes are `RATCH` and interface version 2, where they were `BRAZA` and version 1. Programs from before and after this release do not connect to each other.
+- Nothing transmitted has changed. The waveform, framing and seed constants are as in 0.3.0.
 
 ### Modem
 

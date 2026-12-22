@@ -26,13 +26,13 @@ while [ $# -gt 0 ]; do
 done
 cargo build --release --quiet
 BIN=target/release
-$BIN/braza-channel --port "$PORT" --snr "$SNR" --doppler "$DOPPLER" --delay-ms "$DELAY" --seed "$SEED" --quiet &
+$BIN/ratchet-channel --port "$PORT" --snr "$SNR" --doppler "$DOPPLER" --delay-ms "$DELAY" --seed "$SEED" --quiet &
 CHAN=$!
 trap 'kill $CHAN 2>/dev/null || true' EXIT
 sleep 0.3
-$BIN/braza-modem --role recv --channel 127.0.0.1:"$PORT" --mode "$MODE" $MARGIN --recv "$FILE.received" $QUIET &
+$BIN/ratchet-modem --role recv --channel 127.0.0.1:"$PORT" --mode "$MODE" $MARGIN --recv "$FILE.received" $QUIET &
 RECV=$!
-$BIN/braza-modem --role send --channel 127.0.0.1:"$PORT" --mode "$MODE" --send "$FILE" $QUIET
+$BIN/ratchet-modem --role send --channel 127.0.0.1:"$PORT" --mode "$MODE" --send "$FILE" $QUIET
 wait $RECV
 if cmp -s "$FILE" "$FILE.received"; then
   echo "received file is identical to the original"

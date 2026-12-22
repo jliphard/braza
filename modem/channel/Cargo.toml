@@ -1,10 +1,10 @@
 [package]
-name = "braza-channel"
-description = "A simulated HF channel that connects two Braza modems"
+name = "ratchet-channel"
+description = "A simulated HF channel that connects two Ratchet modems"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
 [dependencies]
-braza-core = { path = "../core" }
+ratchet-core = { path = "../core" }

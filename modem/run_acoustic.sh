@@ -24,13 +24,13 @@ while [ $# -gt 0 ]; do
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
 done
-cargo build --release --quiet -p braza-modem --features soundcard
+cargo build --release --quiet -p ratchet-modem --features soundcard
 BIN=target/release
-$BIN/braza-modem --role recv --audio --mode "$MODE" $MARGIN --learn-margin --recv "$FILE.received" $QUIET &
+$BIN/ratchet-modem --role recv --audio --mode "$MODE" $MARGIN --learn-margin --recv "$FILE.received" $QUIET &
 RECV=$!
 trap 'kill $RECV 2>/dev/null || true' EXIT INT
 sleep 1
-$BIN/braza-modem --role send --audio --mode "$MODE" --start-level "$LEVEL" --send "$FILE" $QUIET
+$BIN/ratchet-modem --role send --audio --mode "$MODE" --start-level "$LEVEL" --send "$FILE" $QUIET
 wait $RECV
 trap - EXIT INT
 if cmp -s "$FILE" "$FILE.received"; then

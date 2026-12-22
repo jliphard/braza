@@ -2,7 +2,7 @@
 
 This is a test modem of our own design. It is not compatible with any existing
 modem and is not meant to be: its job is to check the link-level results of
-braza_sim.py with a real waveform, a real channel estimate and a real decoder.
+ratchet_sim.py with a real waveform, a real channel estimate and a real decoder.
 
 Waveform   complex baseband at 4 kHz; 128-point FFT (31.25 Hz spacing, 32 ms
            symbol) with an 8 ms cyclic prefix; 61 carriers (1.9 kHz); every
@@ -59,7 +59,7 @@ MARGINS = [-6, -4, -3, -2, -1, 0, 1, 2, 3, 4]
 # ---------------------------------------------------------------- decoder
 def _load_c():
     src = os.path.join(HERE, "viterbi.c")
-    lib = os.path.join(tempfile.gettempdir(), "braza_viterbi_%d.so" % os.getuid())
+    lib = os.path.join(tempfile.gettempdir(), "ratchet_viterbi_%d.so" % os.getuid())
     try:
         if not os.path.exists(lib) or os.path.getmtime(lib) < os.path.getmtime(src):
             subprocess.run(["cc", "-O3", "-shared", "-fPIC", src, "-o", lib], check=True,

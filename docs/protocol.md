@@ -1,8 +1,10 @@
-# Braza test modem: protocol specification
+# Ratchet test modem: protocol specification
 
-Version 1, experimental. This document describes what the Braza test modem puts on the air, in enough detail to build a second implementation that talks to it. The code in `modem/core` is the reference; where the two disagree, that is a bug in one of them.
+Version 1, experimental. This document describes what the Ratchet test modem puts on the air, in enough detail to build a second implementation that talks to it. The code in `modem/core` is the reference; where the two disagree, that is a bug in one of them.
 
-The protocol is our own design. It is not compatible with any other modem.
+The protocol is our own design. It is not compatible with any other modem. Nothing in it is encrypted or scrambled for secrecy; the whitening in section 11 uses a published sequence.
+
+The project was called Braza until December 2026. The rename changed nothing on the air: the seed constants below still begin `0x0B7A`, and a station built to the earlier text interoperates.
 
 This version is for simulation and bench testing. It is not ready for use on the air: it has no station identification, no connection setup, and no tolerance for tuning error. Section 13 lists what is missing.
 

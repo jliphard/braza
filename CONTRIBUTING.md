@@ -1,6 +1,6 @@
 # Contributing
 
-Braza works beside a closed-source program whose author has chosen not to publish his code. Respecting that choice is a condition of contributing here.
+Ratchet works beside a closed-source program whose author has chosen not to publish his code. Respecting that choice is a condition of contributing here.
 
 ## What must never be in this repository
 

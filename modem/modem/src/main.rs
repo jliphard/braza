@@ -1,4 +1,4 @@
-//! braza-modem: one station of the link.
+//! ratchet-modem: one station of the link.
 //!
 //! Connects to an audio stream (the channel simulator, or with `--audio` the
 //! computer's sound devices) and either sends bytes to the other station or
@@ -7,15 +7,15 @@
 #[cfg(feature = "soundcard")]
 mod audio;
 
-use braza_core::frame::{Mode, LEVELS};
-use braza_core::link::{Policy, Config, Role, Station};
-use braza_core::{BLOCK, FS};
+use ratchet_core::frame::{Mode, LEVELS};
+use ratchet_core::link::{Policy, Config, Role, Station};
+use ratchet_core::{BLOCK, FS};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::{Arc, Mutex};
 
-const HELLO: &[u8; 6] = b"BRAZA\x01";
+const HELLO: &[u8; 6] = b"RATCH\x02";
 
 struct Args {
     role: Role,
@@ -37,7 +37,7 @@ struct Args {
 
 fn usage() -> ! {
     eprintln!(
-        "braza-modem --role send|recv [options]\n\
+        "ratchet-modem --role send|recv [options]\n\
          \n\
          --channel HOST:PORT  channel simulator to connect to (default 127.0.0.1:7355)\n\
          --audio              use the default microphone and speaker instead\n\

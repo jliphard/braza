@@ -1,4 +1,4 @@
-# The Braza test modem
+# The Ratchet test modem
 
 Two modems and a simulated ionosphere, all running on one computer. One modem sends a file or a stream of bytes; the other receives it after the signal has been through fading, multipath and noise.
 
@@ -9,8 +9,8 @@ This is a test bed for hybrid ARQ, of our own design. It is not compatible with 
 | Folder | What it is |
 |---|---|
 | `core` | Library: the waveform, the code, framing, the station logic, the channel model and sample-rate conversion. No dependencies. |
-| `modem` | `braza-modem`, one station. |
-| `channel` | `braza-channel`, the simulated channel that connects two stations. |
+| `modem` | `ratchet-modem`, one station. |
+| `channel` | `ratchet-channel`, the simulated channel that connects two stations. |
 
 The three programs exchange audio samples over local network sockets. The channel acts as the clock, so a run is repeatable and ten minutes of radio time take about a second.
 

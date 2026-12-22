@@ -55,25 +55,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "braza-channel"
-version = "0.3.0"
-dependencies = [
- "braza-core",
-]
-
-[[package]]
-name = "braza-core"
-version = "0.3.0"
-
-[[package]]
-name = "braza-modem"
-version = "0.3.0"
-dependencies = [
- "braza-core",
- "cpal",
-]
-
-[[package]]
 name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -481,6 +462,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001"
 dependencies = [
  "proc-macro2",
+]
+
+[[package]]
+name = "ratchet-channel"
+version = "0.4.0"
+dependencies = [
+ "ratchet-core",
+]
+
+[[package]]
+name = "ratchet-core"
+version = "0.4.0"
+
+[[package]]
+name = "ratchet-modem"
+version = "0.4.0"
+dependencies = [
+ "cpal",
+ "ratchet-core",
 ]
 
 [[package]]

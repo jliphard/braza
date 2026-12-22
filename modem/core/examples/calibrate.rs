@@ -4,11 +4,11 @@
 //!
 //!     cargo run --release --example calibrate
 
-use braza_core::channel::Watterson;
-use braza_core::fec::{encode, send_order, viterbi, TAIL};
-use braza_core::frame::{self, Header, Mode, LEVELS};
-use braza_core::ofdm::{payload_bits, Ofdm, NSYM_FULL, SYM};
-use braza_core::rng::Rng;
+use ratchet_core::channel::Watterson;
+use ratchet_core::fec::{encode, send_order, viterbi, TAIL};
+use ratchet_core::frame::{self, Header, Mode, LEVELS};
+use ratchet_core::ofdm::{payload_bits, Ofdm, NSYM_FULL, SYM};
+use ratchet_core::rng::Rng;
 
 fn main() {
     let frames = 40;

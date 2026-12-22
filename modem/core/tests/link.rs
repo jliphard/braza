@@ -2,11 +2,11 @@
 //! intact in every mode, through fading, with real synchronisation and
 //! acknowledgements.
 
-use braza_core::channel::Watterson;
-use braza_core::frame::Mode;
-use braza_core::link::{Config, Policy, Role, Station};
-use braza_core::rng::Rng;
-use braza_core::BLOCK;
+use ratchet_core::channel::Watterson;
+use ratchet_core::frame::Mode;
+use ratchet_core::link::{Config, Policy, Role, Station};
+use ratchet_core::rng::Rng;
+use ratchet_core::BLOCK;
 
 fn transfer_with(
     policy: Policy,
@@ -92,7 +92,7 @@ fn weak_signal_still_delivers() {
 /// Seconds to deliver 24,000 bytes over a steady 20 dB channel, with an
 /// optional burst of strong noise (start, length in seconds) heard by both stations.
 fn steady_transfer(mode: Mode, margin_db: f32, burst: Option<(f64, f64)>) -> f64 {
-    use braza_core::{FS, TX_RMS};
+    use ratchet_core::{FS, TX_RMS};
     let mut r = Rng::new(3);
     let data: Vec<u8> = (0..24_000).map(|_| r.next_u64() as u8).collect();
     let cfg = |role| Config {
@@ -150,7 +150,7 @@ fn one_burst_costs_about_one_frame() {
 /// follows while it finds that out.
 #[test]
 fn own_reply_heard_late_does_not_hide_the_next_frame() {
-    use braza_core::{FS, TX_RMS};
+    use ratchet_core::{FS, TX_RMS};
     use std::collections::VecDeque;
     let run = |burst: bool| {
         let mut r = Rng::new(3);
@@ -195,7 +195,7 @@ fn own_reply_heard_late_does_not_hide_the_next_frame() {
 /// with the rest. With one noise figure for all carriers it was all but deaf.
 #[test]
 fn a_strong_tone_in_the_band_costs_only_its_carriers() {
-    use braza_core::{FS, TX_RMS};
+    use ratchet_core::{FS, TX_RMS};
     let mut r = Rng::new(4);
     let data: Vec<u8> = (0..8_000).map(|_| r.next_u64() as u8).collect();
     let cfg = |role| Config {

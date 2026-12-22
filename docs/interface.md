@@ -1,6 +1,6 @@
-# Braza test modem: interface specification
+# Ratchet test modem: interface specification
 
-Version 1, experimental. This document describes how other programs connect to the Braza test modem. What the modem puts on the air is in [protocol.md](protocol.md).
+Version 1, experimental. This document describes how other programs connect to the Ratchet test modem. What the modem puts on the air is in [protocol.md](protocol.md).
 
 The modem has three interfaces:
 
@@ -14,12 +14,12 @@ All network interfaces listen on or connect to the loopback address 127.0.0.1 on
 
 | Program | Role |
 |---|---|
-| `braza-modem` | One station. Run two of them, one with `--role send` and one with `--role recv`. |
-| `braza-channel` | The simulated ionosphere between two modems. Also the clock that paces them. |
+| `ratchet-modem` | One station. Run two of them, one with `--role send` and one with `--role recv`. |
+| `ratchet-channel` | The simulated ionosphere between two modems. Also the clock that paces them. |
 
 ## 2. Audio stream
 
-The audio stream connects a modem to `braza-channel` over TCP. The channel listens (port 7355 by default); each modem connects.
+The audio stream connects a modem to `ratchet-channel` over TCP. The channel listens (port 7355 by default); each modem connects.
 
 ### 2.1 Format
 
@@ -33,10 +33,12 @@ On connecting, a modem sends 8 bytes:
 
 | Bytes | Value |
 |---|---|
-| 5 | ASCII `BRAZA` |
-| 1 | Interface version: 1 |
+| 5 | ASCII `RATCH` |
+| 1 | Interface version: 2 |
 | 1 | Station number: 0 or 1 |
 | 1 | Block size in samples: 160 |
+
+Version 1 of this opening began with ASCII `BRAZA`, the project's earlier name. Nothing else differs, and the two versions do not mix: use programs from the same release.
 
 The channel sends nothing in reply. It drops a connection whose opening is malformed, whose block size is not 160, or whose station number is already taken, and keeps waiting. It starts when it has one modem at each station number.
 
@@ -69,7 +71,7 @@ What station A transmits reaches station B as the sum of two paths, the second d
 With `--audio` a modem uses the computer's default input and output devices in place of the channel simulator. This needs a build with sound-card support:
 
 ```
-cargo build --release -p braza-modem --features soundcard
+cargo build --release -p ratchet-modem --features soundcard
 ```
 
 The feature adds one outside library, cpal. The default build has none.
@@ -106,10 +108,10 @@ Without `--data-port`, a sending modem takes its data from `--send FILE` or `--t
 
 ## 5. Command line
 
-### 5.1 braza-modem
+### 5.1 ratchet-modem
 
 ```
-braza-modem --role send|recv [options]
+ratchet-modem --role send|recv [options]
 ```
 
 | Option | Applies to | Meaning | Default |
@@ -132,10 +134,10 @@ braza-modem --role send|recv [options]
 
 The sending modem exits when the transfer is complete. The receiving modem exits when its audio stream closes or, with `--audio`, after the linger time.
 
-### 5.2 braza-channel
+### 5.2 ratchet-channel
 
 ```
-braza-channel [options]
+ratchet-channel [options]
 ```
 
 | Option | Meaning | Default |
@@ -171,11 +173,11 @@ Exit status is 0 on normal exit, 2 for a bad command line, and non-zero if a fil
 
 ## 6. Library
 
-`braza-core` exposes the station as a library for programs that supply their own audio, such as a sound-card front end.
+`ratchet-core` exposes the station as a library for programs that supply their own audio, such as a sound-card front end.
 
 ```rust
-use braza_core::link::{Config, Policy, Role, Station};
-use braza_core::frame::Mode;
+use ratchet_core::link::{Config, Policy, Role, Station};
+use ratchet_core::frame::Mode;
 
 let mut station = Station::new(Config {
     role: Role::Send, mode: Mode::Ir, margin_db: -3.0, start_level: 2, policy: Policy::Fixed,
@@ -211,9 +213,9 @@ cd modem
 The same by hand, in three terminals:
 
 ```
-cargo run --release -p braza-channel -- --snr 6 --doppler 0.2
-cargo run --release -p braza-modem   -- --role recv --recv out.txt
-cargo run --release -p braza-modem   -- --role send --send myfile.txt
+cargo run --release -p ratchet-channel -- --snr 6 --doppler 0.2
+cargo run --release -p ratchet-modem   -- --role recv --recv out.txt
+cargo run --release -p ratchet-modem   -- --role send --send myfile.txt
 ```
 
 Through the speaker and microphone of one computer:
@@ -225,9 +227,9 @@ Through the speaker and microphone of one computer:
 Through the data ports, with `nc` as the client:
 
 ```
-cargo run --release -p braza-channel -- --realtime
-cargo run --release -p braza-modem   -- --role recv --data-port 7401
-cargo run --release -p braza-modem   -- --role send --data-port 7400
+cargo run --release -p ratchet-channel -- --realtime
+cargo run --release -p ratchet-modem   -- --role recv --data-port 7401
+cargo run --release -p ratchet-modem   -- --role send --data-port 7400
 nc 127.0.0.1 7401                      # prints what arrives
 echo "hello over HF" | nc 127.0.0.1 7400
 ```

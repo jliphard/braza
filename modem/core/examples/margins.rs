@@ -3,11 +3,11 @@
 //!
 //!     cargo run --release --example margins -- [seconds] [seeds]
 
-use braza_core::channel::Watterson;
-use braza_core::frame::Mode;
-use braza_core::link::{Config, Policy, Role, Station};
-use braza_core::rng::Rng;
-use braza_core::{BLOCK, FS, TX_RMS};
+use ratchet_core::channel::Watterson;
+use ratchet_core::frame::Mode;
+use ratchet_core::link::{Config, Policy, Role, Station};
+use ratchet_core::rng::Rng;
+use ratchet_core::{BLOCK, FS, TX_RMS};
 use std::sync::{Arc, Mutex};
 
 #[derive(Clone, Copy)]

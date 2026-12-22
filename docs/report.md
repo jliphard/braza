@@ -1,4 +1,6 @@
-# Braza: stale feedback and hybrid ARQ on HF data links
+# Ratchet: stale feedback and hybrid ARQ on HF data links
+
+The project was called Braza until December 2026.
 
 Jan Liphardt, 20 December 2026
 
@@ -370,4 +372,4 @@ Nothing has been tested on the air. Before that happens, the author of VARA shou
 - Recommendation ITU-R F.1487, *Testing of HF modems with bandwidths of up to about 12 kHz using ionospheric channel simulators*.
 - K. Davies, *Ionospheric Radio*, Peter Peregrinus, 1990. Background for the section on the ionosphere.
 - C. C. Watterson, J. R. Juroshek and W. D. Bensema, "Experimental confirmation of an HF channel model", *IEEE Transactions on Communication Technology*, vol. 18, no. 6, 1970.
-- Simulator and results: the [`sim`](../sim) folder of this repository. `braza_sim.py` produces the main grid, `sensitivity.py` the sensitivity runs, and `modem.py` the test modem. The two-program modem is in the [`modem`](../modem) folder.
+- Simulator and results: the [`sim`](../sim) folder of this repository. `ratchet_sim.py` produces the main grid, `sensitivity.py` the sensitivity runs, and `modem.py` the test modem. The two-program modem is in the [`modem`](../modem) folder.

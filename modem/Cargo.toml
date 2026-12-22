@@ -3,10 +3,10 @@ members = ["core", "modem", "channel"]
 resolver = "2"
 
 [workspace.package]
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 license = "MIT"
-repository = "https://github.com/jliphard/braza"
+repository = "https://github.com/jliphard/ratchet-hf"
 
 [profile.release]
 opt-level = 3

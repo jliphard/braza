@@ -5,11 +5,11 @@
 //! conversion, a delay, and a reverberant room. Nothing here fades, but a
 //! station must not mistake its own echo for the other station.
 
-use braza_core::frame::Mode;
-use braza_core::link::{Config, Policy, Role, Station};
-use braza_core::resample::{Down, Up};
-use braza_core::rng::Rng;
-use braza_core::{BLOCK, FS};
+use ratchet_core::frame::Mode;
+use ratchet_core::link::{Config, Policy, Role, Station};
+use ratchet_core::resample::{Down, Up};
+use ratchet_core::rng::Rng;
+use ratchet_core::{BLOCK, FS};
 use std::collections::VecDeque;
 
 /// Direct sound plus an exponentially decaying tail of random reflections.

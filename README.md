@@ -1,12 +1,16 @@
-# Braza
+# Ratchet
 
-Hybrid automatic repeat request (hybrid ARQ) for adaptive HF data links.
+An open modem for HF radio data links that keeps what a failed transmission taught it. Hybrid automatic repeat request (hybrid ARQ) for adaptive HF links.
 
-Braza asks one question: how much faster does an adaptive HF data link get if the receiver stops throwing away frames that fail to decode? A link-level simulation says about 50% in the median and about 80% in ordinary slow fading. A first sample-level test modem shows the same pattern at about two-thirds the size. This repository holds the analysis and the simulator behind those numbers.
+Ratchet asks one question: how much faster does an adaptive HF data link get if the receiver stops throwing away frames that fail to decode? A link-level simulation says about 50% in the median and about 80% in ordinary slow fading. A first sample-level test modem shows the same pattern at about two-thirds the size. This repository holds the analysis and the simulator behind those numbers.
 
-The motivating case is VARA, the widely used HF modem by EA5HVK. A braza is an old Spanish unit of length equal to two varas.
+## The name
 
-![A person with arms outstretched: the full span is one braza, about 1.67 m, and each half is one vara, about 0.84 m](docs/braza.svg)
+A ratchet turns one way only. When a frame fails to decode, a conventional link throws it away and sends it again. This modem keeps it and asks for a little more, so every transmission moves the packet forward and nothing slips back.
+
+Nothing is encrypted. The word has another meaning in cryptography that does not apply here: everything Ratchet transmits is in the clear, as amateur radio rules require.
+
+The project was called Braza until December 2026, and releases 0.1.0 to 0.3.0 carry that name. It began as a study of how much hybrid ARQ would add to a link like VARA, the widely used HF modem by EA5HVK, and has since become a modem of its own design.
 
 ## Status
 
@@ -19,8 +23,8 @@ Every figure in this repository can be reproduced on a laptop, and we would like
 You need the Rust toolchain for the modem (<https://rustup.rs>, or `brew install rustup && rustup default stable` on a Mac) and Python 3 with numpy for the simulators. Nothing else is downloaded unless you build the sound-card option.
 
 ```
-git clone https://github.com/jliphard/braza
-cd braza/modem
+git clone https://github.com/jliphard/ratchet-hf
+cd ratchet-hf/modem
 ```
 
 | What | Command | Takes | You should see |
@@ -32,7 +36,7 @@ cd braza/modem
 | Two modems through the air in your room | `./run_acoustic.sh ../LICENSE` | 1 min | bursts of hiss from the speaker, then the same closing line |
 | A strong interfering signal inside the band | `cargo run --release --example margins -- 900 2 interferer` | 2 min | bit/s per mode, as in [`modem/results/interferer.tsv`](modem/results/interferer.tsv) |
 | What one burst of interference costs | `cargo run --release --example burst` | 20 s | seconds lost per mode, as in [`modem/results/burst.txt`](modem/results/burst.txt) |
-| The link-level simulation | `pip install numpy && python3 ../sim/braza_sim.py` | 1 min | the median gains quoted below |
+| The link-level simulation | `pip install numpy && python3 ../sim/ratchet_sim.py` | 1 min | the median gains quoted below |
 
 Things worth changing: `--snr` from −5 to 20 dB, `--doppler` from 0.1 to 2 Hz, `--delay-ms` up to 4, `--seed` for a different fading pattern, and `--margin` on any mode. The room test uses the default speaker and microphone, asks for microphone permission the first time, and wants a moderate volume and no other sounds from the computer. A notification beep costs it several frames.
 
@@ -60,7 +64,7 @@ Forward error correction is the complementary tool: the sender adds parity bits 
 | Chase combining | Keeps its soft values and adds the resend to them | The same coded frame again |
 | Incremental redundancy | Keeps its soft values and decodes with the new bits | Parity bits it had computed but not sent |
 
-A soft value is the receiver's confidence in each bit. Adding the soft values of two copies adds their signal-to-noise ratios, so two frames that each failed can succeed together. A conventional adaptive HF link uses the first row. Modern cellular networks use the third. Braza measures what the second and third would add on HF.
+A soft value is the receiver's confidence in each bit. Adding the soft values of two copies adds their signal-to-noise ratios, so two frames that each failed can succeed together. A conventional adaptive HF link uses the first row. Modern cellular networks use the third. Ratchet measures what the second and third would add on HF.
 
 ## The timing mismatch
 
@@ -180,7 +184,7 @@ The simulator is a link-level abstraction of a generic adaptive link, not a mode
 
 ## Relationship to VARA
 
-VARA is a product of its author, Jose Alberto Nieto Ros (EA5HVK). Braza is an independent project. It is not affiliated with or endorsed by him.
+VARA is a product of its author, Jose Alberto Nieto Ros (EA5HVK). Ratchet is an independent project. It is not affiliated with or endorsed by him.
 
 This repository contains no VARA code and no VARA data files, and it never will. The simulator does not model VARA's internals. Its only ties to VARA are a few headline figures the author has published himself: the frame length, and the top data rates in each bandwidth, which set one calibration constant.
 

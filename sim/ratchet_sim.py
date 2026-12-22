@@ -1,4 +1,4 @@
-"""Braza link simulator: rate adaptation vs hybrid ARQ on a fading HF channel.
+"""Ratchet link simulator: rate adaptation vs hybrid ARQ on a fading HF channel.
 
 A link-level abstraction of a generic adaptive HF data link. Everything in the
 model is either a textbook construction or our own assumption; the only
@@ -38,7 +38,7 @@ Schemes
     ir          incremental redundancy: on failure send a quarter, half or
                 whole frame of extra parity; margin retuned
 
-Usage: python3 braza_sim.py [processes]   (writes results.json beside this file)
+Usage: python3 ratchet_sim.py [processes]   (writes results.json beside this file)
 """
 import json
 import os

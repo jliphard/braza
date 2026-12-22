@@ -3,11 +3,11 @@
 //!
 //!     cargo run --release --example burst -- [burst seconds] [burst SNR dB] [log MODE TIME]
 
-use braza_core::channel::Watterson;
-use braza_core::frame::Mode;
-use braza_core::link::{Config, Policy, Role, Station};
-use braza_core::rng::Rng;
-use braza_core::{BLOCK, FS, TX_RMS};
+use ratchet_core::channel::Watterson;
+use ratchet_core::frame::Mode;
+use ratchet_core::link::{Config, Policy, Role, Station};
+use ratchet_core::rng::Rng;
+use ratchet_core::{BLOCK, FS, TX_RMS};
 
 fn run(mode: Mode, margin: f32, burst: Option<(f64, f64, f32)>, log: bool) -> (f64, u64, u64) {
     let mut r = Rng::new(3);

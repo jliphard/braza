@@ -1,13 +1,13 @@
 [package]
-name = "braza-modem"
-description = "The Braza test modem: one station of a hybrid-ARQ HF data link"
+name = "ratchet-modem"
+description = "The Ratchet test modem: one station of a hybrid-ARQ HF data link"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
 [dependencies]
-braza-core = { path = "../core" }
+ratchet-core = { path = "../core" }
 cpal = { version = "0.18", optional = true }
 
 [features]

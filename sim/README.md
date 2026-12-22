@@ -1,6 +1,6 @@
 # The simulator
 
-`braza_sim.py` compares four ways of running an adaptive HF data link over a fading channel. `results.json` is its output for the default grid.
+`ratchet_sim.py` compares four ways of running an adaptive HF data link over a fading channel. `results.json` is its output for the default grid.
 
 The model is generic. It does not reproduce any particular modem's waveforms, frame formats or adaptation rule.
 

@@ -1,8 +1,8 @@
 //! Sound-card audio: the default output and input devices, converted to and
 //! from the modem's 8 kHz. Built only with `--features soundcard`.
 
-use braza_core::resample::{Down, Up};
-use braza_core::FS;
+use ratchet_core::resample::{Down, Up};
+use ratchet_core::FS;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
