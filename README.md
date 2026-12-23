@@ -18,6 +18,8 @@ The project was called Braza until December 2026, and releases 0.1.0 to 0.3.0 ca
 
 Simulation and bench only. The repository holds a link-level simulator, a Python test modem, and a working modem in Rust: two stations that exchange files through a simulated ionosphere on one computer, or through its speaker and microphone. Nothing has been tested on the air.
 
+This is a research project. Its purpose is to measure what hybrid ARQ and related ideas are worth on HF, and to publish the measurements with code that reproduces them. It is not a product: there is no support, no promise of compatibility between versions, and no plan to seek adoption by mail gateways. Anyone building a modem for daily use is welcome to the findings and the code.
+
 ## Try it yourself
 
 Every figure in this repository can be reproduced on a laptop, and we would like people to try. If you get a different result, or break something, please open an issue with the command and its output.
@@ -39,6 +41,7 @@ cd ratchet-hf/modem
 | Two modems, each run by a host program | `pip install grpcio-tools && ./run_host.sh ../README.md ../LICENSE` | 2 min | a file crossing each way, then `both files arrived identical to the originals` |
 | A strong interfering signal inside the band | `cargo run --release --example margins -- 900 2 interferer` | 2 min | bit/s per mode, as in [`modem/results/interferer.tsv`](modem/results/interferer.tsv) |
 | What one burst of interference costs | `cargo run --release --example burst` | 20 s | seconds lost per mode, as in [`modem/results/burst.txt`](modem/results/burst.txt) |
+| Three standard channel profiles, 0 to 20 dB | `cargo run --release --example profiles` | 10 min | bit/s per mode, as in [`modem/results/profiles.tsv`](modem/results/profiles.tsv) |
 | The link-level simulation | `pip install numpy && python3 ../sim/ratchet_sim.py` | 1 min | the median gains quoted below |
 
 Things worth changing: `--snr` from −5 to 20 dB, `--doppler` from 0.1 to 2 Hz, `--delay-ms` up to 4, `--seed` for a different fading pattern, and `--margin` on any mode. The room test uses the default speaker and microphone, asks for microphone permission the first time, and wants a moderate volume and no other sounds from the computer. A notification beep costs it several frames.
@@ -164,13 +167,15 @@ Thirty simulated minutes per figure, over two realisations of the channel, at 0.
 
 | Mean SNR | Discard | Chase | Incremental redundancy |
 |---|---|---|---|
-| 0 dB | 195 bit/s | 311 bit/s (+59%) | 311 bit/s (+59%) |
-| 6 dB | 519 bit/s | 671 bit/s (+29%) | 763 bit/s (+47%) |
-| 12 dB | 1091 bit/s | 1321 bit/s (+21%) | 1509 bit/s (+38%) |
+| 0 dB | 204 bit/s | 318 bit/s (+56%) | 322 bit/s (+58%) |
+| 6 dB | 559 bit/s | 731 bit/s (+31%) | 778 bit/s (+39%) |
+| 12 dB | 1247 bit/s | 1400 bit/s (+12%) | 1560 bit/s (+25%) |
+
+The receiver's channel estimate was improved in December 2026, which helped the baseline more than it helped hybrid ARQ: the same table read +59%, +47% and +38% for incremental redundancy before. On a channel with a long delay between paths (2 ms, 1 Hz Doppler spread) the old receiver could not use its fast levels at any signal strength, and hybrid ARQ's gain there fell from 146% to 48% at 20 dB once it could. The measurements before and after are in [`modem/results`](modem/results).
 
 The baseline here adapts as fast as it can: after a failed frame it resends at whatever level the receiver now asks for. Earlier figures (55% and 67%) came from a baseline that repeated at the old level, which flattered hybrid ARQ at 6 dB. Every transfer delivered a byte-identical file. A first test through a real room, with a television playing, went the other way: the cautious scheme was twice as fast. In the same room when quiet, all modes ran at the top level without a single failure. The room is a bench for the sound-card path and says nothing about fading ([modem/README.md](modem/README.md)).
 
-Interference that comes in bursts is a separate case, and one HF has plenty of. With noise bursts a few seconds long arriving every ten seconds or so, incremental redundancy carries 35 to 38% more than the baseline. Getting there took a receiver that measures noise for each symbol, so that one spoiled second no longer spoils the frame. The same goes for a narrow interfering signal, such as a carrier or a Morse station inside the passband: with noise measured for each carrier, one that had cut throughput by 95% now cuts it by about half ([docs/report.md](docs/report.md#interference-in-bursts)). [docs/protocol.md](docs/protocol.md) specifies what the modem transmits, and [docs/interface.md](docs/interface.md) how to connect to it. If you write host programs, such as Winlink clients, we would like your view of the [host interface](docs/host-interface.md): it is built and tested against the simulated radio, and still cheap to change.
+Interference that comes in bursts is a separate case, and one HF has plenty of. With noise bursts a few seconds long arriving every ten seconds or so, incremental redundancy carries 27 to 32% more than the baseline. Getting there took a receiver that measures noise for each symbol, so that one spoiled second no longer spoils the frame. The same goes for a narrow interfering signal, such as a carrier or a Morse station inside the passband: with noise measured for each carrier, one that had cut throughput by 95% now cuts it by about half ([docs/report.md](docs/report.md#interference-in-bursts)). [docs/protocol.md](docs/protocol.md) specifies what the modem transmits, and [docs/interface.md](docs/interface.md) how to connect to it. If you write host programs, such as Winlink clients, we would like your view of the [host interface](docs/host-interface.md): it is built and tested against the simulated radio, and still cheap to change.
 
 ## How far to trust it
 

@@ -8,6 +8,7 @@
 mod audio;
 mod host;
 mod hostport;
+mod ptt;
 
 use ratchet_core::frame::{normalize_call, Mode, LEVELS};
 use ratchet_core::link::{Calls, Config, Policy, Role, Station};
@@ -15,6 +16,7 @@ use ratchet_core::{BLOCK, FS};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 const HELLO: &[u8; 6] = b"RATCH\x02";
@@ -27,6 +29,7 @@ struct Args {
     mode: Mode,
     margin: Option<f32>,
     learn_margin: bool,
+    learn_levels: bool,
     mycall: Option<String>,
     call: Option<String>,
     start_level: usize,
@@ -35,6 +38,12 @@ struct Args {
     recv: Option<String>,
     data_port: Option<u16>,
     host_port: Option<u16>,
+    audio_in: Option<String>,
+    audio_out: Option<String>,
+    rigctld: Option<String>,
+    ptt_lead_ms: Option<u32>,
+    ptt_tail_ms: u32,
+    vox_tone_ms: u32,
     max_seconds: f64,
     station: u8,
     quiet: bool,
@@ -51,6 +60,14 @@ fn usage() -> ! {
          \x20                    defaults to 0\n\
          --channel HOST:PORT  channel simulator to connect to (default 127.0.0.1:7355)\n\
          --audio              use the default microphone and speaker instead\n\
+         --audio-in NAME      use the input device with NAME in its name (implies --audio)\n\
+         --audio-out NAME     likewise for the output device\n\
+         --list-audio         print the audio devices and exit\n\
+         --rigctld HOST:PORT  key the transmitter through Hamlib's rigctld\n\
+         --ptt-lead-ms MS     key this long before the audio (default 100 with --rigctld)\n\
+         --ptt-tail-ms MS     unkey this long after the audio (default 100)\n\
+         --vox-tone MS        play a tone this long before each transmission, for a\n\
+         \x20                    radio keyed by VOX (try 100)\n\
          \x20                    (needs a build with --features soundcard)\n\
          --linger S           receiver with --audio: keep answering this long after\n\
          \x20                    the last packet, in case the reply was lost (default 8);\n\
@@ -63,6 +80,8 @@ fn usage() -> ! {
          --call CALL          sender, with --mycall: the station to call\n\
          --margin DB          receiver: safety margin when choosing the speed level\n\
          \x20                    (default +2 for discard, -2 for chase, -3 for ir)\n\
+         --learn-levels       receiver: also learn a margin for each level from its own\n\
+         \x20                    failures; helps when part of the band is jammed\n\
          --learn-margin       receiver: start at the margin and adjust it from results;\n\
          \x20                    for channels where measured SNR misleads, such as a room\n\
          --start-level N      sender: level of the first packet, 0 to {} (default 2)\n\
@@ -89,6 +108,7 @@ fn parse() -> Args {
         mode: Mode::Ir,
         margin: None,
         learn_margin: false,
+        learn_levels: false,
         mycall: None,
         call: None,
         start_level: 2,
@@ -97,6 +117,12 @@ fn parse() -> Args {
         recv: None,
         data_port: None,
         host_port: None,
+        audio_in: None,
+        audio_out: None,
+        rigctld: None,
+        ptt_lead_ms: None,
+        ptt_tail_ms: 100,
+        vox_tone_ms: 0,
         max_seconds: f64::INFINITY,
         station: 255,
         quiet: false,
@@ -115,9 +141,23 @@ fn parse() -> Args {
             }
             "--channel" => a.channel = val(),
             "--audio" => a.audio = true,
+            "--audio-in" => {
+                a.audio = true;
+                a.audio_in = Some(val());
+            }
+            "--audio-out" => {
+                a.audio = true;
+                a.audio_out = Some(val());
+            }
+            "--list-audio" => list_audio(),
+            "--rigctld" => a.rigctld = Some(val()),
+            "--ptt-lead-ms" => a.ptt_lead_ms = Some(val().parse().ok().filter(|v| *v <= 1000).unwrap_or_else(|| usage())),
+            "--ptt-tail-ms" => a.ptt_tail_ms = val().parse().ok().filter(|v| *v <= 1000).unwrap_or_else(|| usage()),
+            "--vox-tone" => a.vox_tone_ms = val().parse().ok().filter(|v| *v <= 500).unwrap_or_else(|| usage()),
             "--linger" => a.linger = val().parse().unwrap_or_else(|_| usage()),
             "--mode" => a.mode = Mode::parse(&val()).unwrap_or_else(|| usage()),
             "--learn-margin" => a.learn_margin = true,
+            "--learn-levels" => a.learn_levels = true,
             "--mycall" => a.mycall = Some(normalize_call(&val()).unwrap_or_else(|| usage())),
             "--call" => a.call = Some(normalize_call(&val()).unwrap_or_else(|| usage())),
             "--margin" => a.margin = Some(val().parse().unwrap_or_else(|_| usage())),
@@ -163,6 +203,60 @@ fn parse() -> Args {
         usage();
     }
     a
+}
+
+fn list_audio() -> ! {
+    #[cfg(feature = "soundcard")]
+    match audio::list() {
+        Ok((inputs, outputs)) => {
+            println!("input devices, for --audio-in:");
+            inputs.iter().for_each(|n| println!("  {n}"));
+            println!("output devices, for --audio-out:");
+            outputs.iter().for_each(|n| println!("  {n}"));
+            std::process::exit(0);
+        }
+        Err(e) => {
+            eprintln!("audio: {e}");
+            std::process::exit(1);
+        }
+    }
+    #[cfg(not(feature = "soundcard"))]
+    {
+        eprintln!("this build has no sound-card support; rebuild with: cargo build --release --features soundcard");
+        std::process::exit(2);
+    }
+}
+
+/// Set when the user interrupts the program, so that it can unkey the
+/// transmitter before it stops.
+static STOP: AtomicBool = AtomicBool::new(false);
+
+extern "C" fn on_interrupt(_: i32) {
+    if STOP.swap(true, Ordering::SeqCst) {
+        // A second interrupt: the first did not get through. Stop now.
+        std::process::abort();
+    }
+}
+
+extern "C" {
+    /// The C library's `signal`, which every platform this builds on has.
+    fn signal(signum: i32, handler: extern "C" fn(i32)) -> usize;
+}
+
+/// Keying, if any was asked for, with the key lead the station needs for it.
+fn open_ptt(a: &Args, st: &mut Station) -> std::io::Result<Option<ptt::Ptt>> {
+    if a.rigctld.is_none() && a.vox_tone_ms == 0 {
+        return Ok(None);
+    }
+    let lead = a.ptt_lead_ms.unwrap_or(if a.rigctld.is_some() { 100 } else { 0 }).max(a.vox_tone_ms);
+    st.set_key_lead(lead as u64 * FS as u64 / 1000);
+    let ptt = ptt::Ptt::open(a.rigctld.as_deref(), a.ptt_tail_ms, a.vox_tone_ms > 0)?;
+    // Interrupting the program must not leave the transmitter keyed.
+    const SIGINT: i32 = 2;
+    unsafe {
+        signal(SIGINT, on_interrupt);
+    }
+    Ok(Some(ptt))
 }
 
 /// Where the audio comes from and goes to.
@@ -215,7 +309,7 @@ fn open_io(a: &Args) -> std::io::Result<Io> {
     if a.audio {
         #[cfg(feature = "soundcard")]
         {
-            let card = audio::Audio::open().map_err(std::io::Error::other)?;
+            let card = audio::Audio::open(a.audio_in.as_deref(), a.audio_out.as_deref()).map_err(std::io::Error::other)?;
             eprintln!("audio: {}", card.description);
             return Ok(Io::Card(card));
         }
@@ -279,6 +373,8 @@ fn run_for_host(a: &Args, mut st: Station, port: u16) -> std::io::Result<()> {
     let mut host = hostport::HostPort::open(port, !a.quiet)?;
     // Nothing is answered until a host says to listen.
     st.set_listening(false);
+    let mut ptt = open_ptt(a, &mut st)?;
+    host.min_key_lead_ms = if ptt.is_some() { a.ptt_lead_ms.unwrap_or(if a.rigctld.is_some() { 100 } else { 0 }).max(a.vox_tone_ms) } else { 0 };
     let mut io = open_io(a)?;
     let mut rx = vec![0f32; BLOCK];
     let mut tx = vec![0f32; BLOCK];
@@ -292,7 +388,10 @@ fn run_for_host(a: &Args, mut st: Station, port: u16) -> std::io::Result<()> {
             }
         }
         host.after(&mut st);
-        if st.seconds() > a.max_seconds || !io.write(&tx) {
+        if let Some(p) = &mut ptt {
+            p.update(&st, &mut tx);
+        }
+        if STOP.load(Ordering::SeqCst) || st.seconds() > a.max_seconds || !io.write(&tx) {
             break;
         }
     }
@@ -319,6 +418,7 @@ fn main() -> std::io::Result<()> {
             (None, None) => None,
         },
     });
+    st.set_level_learning(a.learn_levels);
     let name = if a.role == Role::Send { "send" } else { "recv" };
     if let Some(port) = a.host_port {
         return run_for_host(&a, st, port);
@@ -356,6 +456,7 @@ fn main() -> std::io::Result<()> {
     let mut seen = 0u64;
     let mut closed = false;
 
+    let mut ptt = open_ptt(&a, &mut st)?;
     let mut io = open_io(&a)?;
 
     let mut rx = vec![0f32; BLOCK];
@@ -364,8 +465,8 @@ fn main() -> std::io::Result<()> {
     let mut finished_at: Option<f64> = None;
     let (mut level_sum, mut level_n, mut level_next) = (0f64, 0u64, 5.0f64);
     loop {
-        if !io.read(&mut rx) {
-            break; // the audio stream ended
+        if STOP.load(Ordering::SeqCst) || !io.read(&mut rx) {
+            break; // interrupted, or the audio stream ended
         }
         if a.audio && !a.quiet {
             // With real audio, say now and then how loud the input is: silence
@@ -393,6 +494,9 @@ fn main() -> std::io::Result<()> {
             }
         }
         st.process(&rx, &mut tx);
+        if let Some(p) = &mut ptt {
+            p.update(&st, &mut tx);
+        }
         if !a.quiet {
             for line in st.take_log() {
                 eprintln!("{name}: {line}");

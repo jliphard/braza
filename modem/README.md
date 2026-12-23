@@ -68,6 +68,28 @@ This builds the modem with sound-card support, which brings in one outside libra
 
 Each modem prints the input level every five seconds, so silence in the log means nothing was heard, not that nothing is running. A room does not fade, but it echoes for longer than the modem's guard interval, and voices and music land in the same band. Expect the lower and middle speed levels. Start with a short file.
 
+## With a radio
+
+Nobody has done this yet. If you have two stations, or a friend with one, this is the measurement the project most lacks, and we would like your logs. Ratchet is an experiment: stay at the radio at both ends, keep to frequencies where your licence allows attended data under 2 kHz wide, and keep clear of the sub-bands used by automatic mail stations.
+
+```
+cargo build --release -p ratchet-modem --features soundcard
+target/release/ratchet-modem --list-audio
+```
+
+Then, at the station that listens and at the one that calls:
+
+```
+target/release/ratchet-modem --role recv --mycall K7BBB --recv got.txt --audio-in "USB Audio" --audio-out "USB Audio" --rigctld 127.0.0.1:4532
+target/release/ratchet-modem --role send --mycall W6AAA --call K7BBB --send hello.txt --audio-in "USB Audio" --audio-out "USB Audio" --rigctld 127.0.0.1:4532
+```
+
+`--rigctld` keys the transmitter through Hamlib's `rigctld`, which you start yourself for your radio. If your radio keys on VOX, leave it out and add `--vox-tone 100`. Both stations identify in plain text when the session opens and closes and at least every ten minutes. Add `--mode discard` or `--mode chase` at the sender to compare the three ways of repeating on the same path, which is the comparison we are after.
+
+Things we expect to go wrong first: the two radios will be some hertz apart in frequency, which the modem has never had to cope with, and the transmit level needs setting by hand so that the radio's ALC stays idle. Set the radio's own time-out timer as a second guard on the transmitter. Please open an issue with both stations' output, whatever happens.
+
+Keying is tested against a stand-in for `rigctld` (`python3 ptt_test.py`) and not against a radio.
+
 ## Tests
 
 ```
@@ -125,9 +147,9 @@ Thirty simulated minutes per figure, over two realisations of the channel, two p
 
 | Mean SNR, Doppler spread | Discard | Chase | Incremental redundancy |
 |---|---|---|---|
-| 0 dB, 0.2 Hz | 195 bit/s | 311 bit/s (+59%) | 311 bit/s (+59%) |
-| 6 dB, 0.2 Hz | 519 bit/s | 671 bit/s (+29%) | 763 bit/s (+47%) |
-| 12 dB, 0.2 Hz | 1091 bit/s | 1321 bit/s (+21%) | 1509 bit/s (+38%) |
+| 0 dB, 0.2 Hz | 204 bit/s | 318 bit/s (+56%) | 322 bit/s (+58%) |
+| 6 dB, 0.2 Hz | 559 bit/s | 731 bit/s (+31%) | 778 bit/s (+39%) |
+| 12 dB, 0.2 Hz | 1247 bit/s | 1400 bit/s (+12%) | 1560 bit/s (+25%) |
 
 Every transfer in every test delivered a byte-identical file. The combining modes also tolerate a badly chosen margin far better than the baseline does. `cargo run --release --example margins -- 900 2 fixed` repeats the measurement in about ten minutes, and [`results`](results) holds the output.
 
@@ -150,7 +172,6 @@ With the receiver as it now stands, learning adds little in the simulated room a
 
 ## Limits
 
-- Sound-card audio uses the default input and output devices at whatever rate they run. There is no device selection and no transmit keying for a radio yet.
+- Nothing has been tried with a radio. Keying and device selection exist but have only met stand-ins.
 - Carrier frequency and sample rate are assumed exact.
-- One direction of data per session, and no station identification.
 - The code is a convolutional code. A turbo or LDPC code would shift every threshold down.

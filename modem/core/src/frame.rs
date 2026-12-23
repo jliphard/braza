@@ -62,7 +62,7 @@ pub const LEVELS: [Level; 11] = [
 
 /// SNR in dB (in 3 kHz) at which each level loses 10% of its frames on a
 /// steady channel. Measured with `cargo run --release --example calibrate`.
-pub const THRESHOLDS: [f32; 11] = [-5.0, -3.0, 0.0, 2.5, 4.0, 6.0, 6.5, 8.5, 10.5, 12.0, 13.5];
+pub const THRESHOLDS: [f32; 11] = [-6.0, -3.5, 0.0, 2.0, 4.0, 5.0, 6.0, 7.5, 10.5, 11.5, 12.5];
 
 /// Transmissions allowed for one packet before it is rebuilt at a lower level.
 pub const MAX_TX: usize = 6;

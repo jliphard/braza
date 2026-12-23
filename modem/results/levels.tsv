@@ -1,0 +1,121 @@
+channel	mode	policy	bit/s	repeat_frac
+steady 20 dB, 100 Hz wide at 1000 Hz, equal power	Discard	default	1739	0.00
+steady 20 dB, 100 Hz wide at 1000 Hz, equal power	Discard	per-level	1739	0.00
+steady 20 dB, 100 Hz wide at 1000 Hz, equal power	Chase	default	1259	0.98
+steady 20 dB, 100 Hz wide at 1000 Hz, equal power	Chase	per-level	1283	0.99
+steady 20 dB, 100 Hz wide at 1000 Hz, equal power	Ir	default	1440	0.99
+steady 20 dB, 100 Hz wide at 1000 Hz, equal power	Ir	per-level	1450	0.99
+steady 20 dB, 100 Hz wide at 1000 Hz, 10 dB down	Discard	default	1086	0.24
+steady 20 dB, 100 Hz wide at 1000 Hz, 10 dB down	Discard	per-level	2149	0.02
+steady 20 dB, 100 Hz wide at 1000 Hz, 10 dB down	Chase	default	1444	0.99
+steady 20 dB, 100 Hz wide at 1000 Hz, 10 dB down	Chase	per-level	1990	0.22
+steady 20 dB, 100 Hz wide at 1000 Hz, 10 dB down	Ir	default	2046	0.99
+steady 20 dB, 100 Hz wide at 1000 Hz, 10 dB down	Ir	per-level	2253	0.23
+steady 20 dB, 10 Hz wide at 1203 Hz, equal power	Discard	default	1692	0.00
+steady 20 dB, 10 Hz wide at 1203 Hz, equal power	Discard	per-level	1692	0.00
+steady 20 dB, 10 Hz wide at 1203 Hz, equal power	Chase	default	1285	0.99
+steady 20 dB, 10 Hz wide at 1203 Hz, equal power	Chase	per-level	1331	0.99
+steady 20 dB, 10 Hz wide at 1203 Hz, equal power	Ir	default	1479	0.99
+steady 20 dB, 10 Hz wide at 1203 Hz, equal power	Ir	per-level	1481	0.99
+steady 20 dB, 500 Hz wide at 900 Hz, 3 dB down	Discard	default	367	0.02
+steady 20 dB, 500 Hz wide at 900 Hz, 3 dB down	Discard	per-level	750	0.02
+steady 20 dB, 500 Hz wide at 900 Hz, 3 dB down	Chase	default	879	0.97
+steady 20 dB, 500 Hz wide at 900 Hz, 3 dB down	Chase	per-level	879	0.97
+steady 20 dB, 500 Hz wide at 900 Hz, 3 dB down	Ir	default	1056	0.98
+steady 20 dB, 500 Hz wide at 900 Hz, 3 dB down	Ir	per-level	1036	0.95
+fading 6 dB 0.2 Hz, 100 Hz wide at 1000 Hz, equal power	Discard	default	341	0.00
+fading 6 dB 0.2 Hz, 100 Hz wide at 1000 Hz, equal power	Discard	per-level	350	0.00
+fading 6 dB 0.2 Hz, 100 Hz wide at 1000 Hz, equal power	Chase	default	480	0.68
+fading 6 dB 0.2 Hz, 100 Hz wide at 1000 Hz, equal power	Chase	per-level	494	0.67
+fading 6 dB 0.2 Hz, 100 Hz wide at 1000 Hz, equal power	Ir	default	556	0.57
+fading 6 dB 0.2 Hz, 100 Hz wide at 1000 Hz, equal power	Ir	per-level	540	0.48
+fading 12 dB 0.2 Hz, 100 Hz wide at 1500 Hz, equal power	Discard	default	384	0.04
+fading 12 dB 0.2 Hz, 100 Hz wide at 1500 Hz, equal power	Discard	per-level	533	0.01
+fading 12 dB 0.2 Hz, 100 Hz wide at 1500 Hz, equal power	Chase	default	719	0.95
+fading 12 dB 0.2 Hz, 100 Hz wide at 1500 Hz, equal power	Chase	per-level	719	0.90
+fading 12 dB 0.2 Hz, 100 Hz wide at 1500 Hz, equal power	Ir	default	764	0.77
+fading 12 dB 0.2 Hz, 100 Hz wide at 1500 Hz, equal power	Ir	per-level	743	0.69
+steady  8 dB	Discard	default	1302	0.00
+steady  8 dB	Discard	per-level	1302	0.00
+steady  8 dB	Chase	default	1639	0.06
+steady  8 dB	Chase	per-level	1639	0.06
+steady  8 dB	Ir	default	1435	0.89
+steady  8 dB	Ir	per-level	1435	0.89
+steady 14 dB	Discard	default	2612	0.00
+steady 14 dB	Discard	per-level	2612	0.00
+steady 14 dB	Chase	default	2895	0.00
+steady 14 dB	Chase	per-level	2895	0.00
+steady 14 dB	Ir	default	2905	0.00
+steady 14 dB	Ir	per-level	2905	0.00
+steady 20 dB	Discard	default	2905	0.00
+steady 20 dB	Discard	per-level	2905	0.00
+steady 20 dB	Chase	default	2905	0.00
+steady 20 dB	Chase	per-level	2905	0.00
+steady 20 dB	Ir	default	2905	0.00
+steady 20 dB	Ir	per-level	2905	0.00
+bursts 20/8 dB	Discard	default	1734	0.11
+bursts 20/8 dB	Discard	per-level	1773	0.08
+bursts 20/8 dB	Chase	default	2125	0.31
+bursts 20/8 dB	Chase	per-level	2125	0.31
+bursts 20/8 dB	Ir	default	2302	0.32
+bursts 20/8 dB	Ir	per-level	2301	0.33
+bursts 12/2 dB	Discard	default	1133	0.02
+bursts 12/2 dB	Discard	per-level	1133	0.02
+bursts 12/2 dB	Chase	default	1423	0.70
+bursts 12/2 dB	Chase	per-level	1423	0.63
+bursts 12/2 dB	Ir	default	1589	0.44
+bursts 12/2 dB	Ir	per-level	1523	0.40
+fading  0 dB 0.1 Hz	Discard	default	169	0.03
+fading  0 dB 0.1 Hz	Discard	per-level	169	0.03
+fading  0 dB 0.1 Hz	Chase	default	300	0.45
+fading  0 dB 0.1 Hz	Chase	per-level	300	0.45
+fading  0 dB 0.1 Hz	Ir	default	300	0.32
+fading  0 dB 0.1 Hz	Ir	per-level	300	0.32
+fading  0 dB 0.2 Hz	Discard	default	178	0.02
+fading  0 dB 0.2 Hz	Discard	per-level	178	0.02
+fading  0 dB 0.2 Hz	Chase	default	314	0.47
+fading  0 dB 0.2 Hz	Chase	per-level	314	0.47
+fading  0 dB 0.2 Hz	Ir	default	317	0.41
+fading  0 dB 0.2 Hz	Ir	per-level	316	0.38
+fading  0 dB 1.0 Hz	Discard	default	157	0.00
+fading  0 dB 1.0 Hz	Discard	per-level	157	0.00
+fading  0 dB 1.0 Hz	Chase	default	305	0.28
+fading  0 dB 1.0 Hz	Chase	per-level	305	0.28
+fading  0 dB 1.0 Hz	Ir	default	316	0.40
+fading  0 dB 1.0 Hz	Ir	per-level	325	0.45
+fading  6 dB 0.1 Hz	Discard	default	501	0.00
+fading  6 dB 0.1 Hz	Discard	per-level	501	0.00
+fading  6 dB 0.1 Hz	Chase	default	737	0.68
+fading  6 dB 0.1 Hz	Chase	per-level	739	0.68
+fading  6 dB 0.1 Hz	Ir	default	808	0.60
+fading  6 dB 0.1 Hz	Ir	per-level	781	0.56
+fading  6 dB 0.2 Hz	Discard	default	559	0.00
+fading  6 dB 0.2 Hz	Discard	per-level	559	0.00
+fading  6 dB 0.2 Hz	Chase	default	720	0.77
+fading  6 dB 0.2 Hz	Chase	per-level	727	0.76
+fading  6 dB 0.2 Hz	Ir	default	791	0.66
+fading  6 dB 0.2 Hz	Ir	per-level	786	0.71
+fading  6 dB 1.0 Hz	Discard	default	644	0.00
+fading  6 dB 1.0 Hz	Discard	per-level	644	0.00
+fading  6 dB 1.0 Hz	Chase	default	634	0.94
+fading  6 dB 1.0 Hz	Chase	per-level	630	0.94
+fading  6 dB 1.0 Hz	Ir	default	735	0.87
+fading  6 dB 1.0 Hz	Ir	per-level	735	0.86
+fading 12 dB 0.1 Hz	Discard	default	1191	0.01
+fading 12 dB 0.1 Hz	Discard	per-level	1206	0.01
+fading 12 dB 0.1 Hz	Chase	default	1359	0.70
+fading 12 dB 0.1 Hz	Chase	per-level	1360	0.67
+fading 12 dB 0.1 Hz	Ir	default	1565	0.69
+fading 12 dB 0.1 Hz	Ir	per-level	1556	0.69
+fading 12 dB 0.2 Hz	Discard	default	1247	0.03
+fading 12 dB 0.2 Hz	Discard	per-level	1249	0.01
+fading 12 dB 0.2 Hz	Chase	default	1371	0.72
+fading 12 dB 0.2 Hz	Chase	per-level	1343	0.71
+fading 12 dB 0.2 Hz	Ir	default	1536	0.75
+fading 12 dB 0.2 Hz	Ir	per-level	1552	0.77
+fading 12 dB 1.0 Hz	Discard	default	1125	0.07
+fading 12 dB 1.0 Hz	Discard	per-level	1324	0.00
+fading 12 dB 1.0 Hz	Chase	default	1303	0.78
+fading 12 dB 1.0 Hz	Chase	per-level	1303	0.78
+fading 12 dB 1.0 Hz	Ir	default	1479	0.83
+fading 12 dB 1.0 Hz	Ir	per-level	1472	0.84

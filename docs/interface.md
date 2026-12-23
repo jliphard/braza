@@ -68,7 +68,7 @@ What station A transmits reaches station B as the sum of two paths, the second d
 
 ## 3. Sound card
 
-With `--audio` a modem uses the computer's default input and output devices in place of the channel simulator. This needs a build with sound-card support:
+With `--audio` a modem uses the computer's default input and output devices in place of the channel simulator. `--audio-in NAME` and `--audio-out NAME` choose others: the device whose name contains NAME, ignoring case. `--list-audio` prints the names. This needs a build with sound-card support:
 
 ```
 cargo build --release -p ratchet-modem --features soundcard
@@ -87,6 +87,15 @@ Two modems on one computer may share the same speaker and microphone. Each hears
 A receiving modem cannot tell when the other station has gone, so with `--audio` it exits `--linger` seconds after the final packet arrives (8 by default), answering any repeat of it in the meantime.
 
 Unless `--quiet` is given, a modem using `--audio` prints its input level every 5 seconds, in dB relative to full scale.
+
+### 3.1 Keying a transmitter
+
+Neither method below has been tried with a real radio. Both are tested against stand-ins: `python3 modem/ptt_test.py`.
+
+- `--rigctld HOST:PORT` keys through Hamlib's `rigctld`, which knows most radios. The modem sends `T 1` a set time before the first sample of each transmission (`--ptt-lead-ms`, 100 by default) and `T 0` a set time after the last sample has been handed to the sound device (`--ptt-tail-ms`, 100 by default). It unkeys when it starts and when it stops, whether it finishes, fails or is interrupted with Ctrl-C, and it refuses to start if `rigctld` cannot be reached. A transmitter keyed for 30 s without a break is unkeyed whatever the modem wants. A modem that is killed outright cannot unkey: use the radio's own time-out timer as well.
+- `--vox-tone MS` is for a radio keyed by its voice-operated switch. The modem plays a 1500 Hz tone for MS milliseconds before each transmission, at the level of the signal, so that the radio is transmitting by the time the preamble starts. Try 100.
+- Stations answer each other 200 ms after a transmission ends. Keep the lead and the tail together at or under 200 ms, or one station will still be keyed when the other's answer begins. A lead over 200 ms also delays every answer by the difference.
+- With `--host-port`, the lead a host asks for is raised to the one the modem needs for its own keying, and `Transmit` messages are sent as before.
 
 ## 4. Data port
 
@@ -149,6 +158,12 @@ Call signs must already be in the form `frame::normalize_call` returns when give
 | `--audio` | both | Use the default sound devices instead of the channel simulator (section 3). | off |
 | `--linger S` | both | Receiver with `--audio`: seconds to keep answering after the final packet. Caller in a session: close once its own data is delivered and nothing has arrived for this long. | 8 |
 | `--data-port PORT` | both | Use the data port of section 4. | off |
+| `--learn-levels` | recv | Also learn a margin for each speed level from its own failures. Helps when part of the band is jammed. | off |
+| `--audio-in NAME`, `--audio-out NAME` | both | Sound devices by name (section 3). Either implies `--audio`. | the defaults |
+| `--list-audio` | | Print the sound devices and exit. | |
+| `--rigctld HOST:PORT` | both | Key the transmitter through rigctld (section 3.1). | off |
+| `--ptt-lead-ms MS`, `--ptt-tail-ms MS` | both | Keying ahead of the audio and holding after it, up to 1000 each. | 100, 100 |
+| `--vox-tone MS` | both | Tone before each transmission for a VOX-keyed radio, up to 500. | off |
 | `--max-seconds S` | both | Stop after this much audio. | no limit |
 | `--quiet` | both | Print only the summary. | off |
 
@@ -297,7 +312,8 @@ python3 host-example/ratchet_host.py --port 7300 --mycall W6AAA --call K7BBB --s
 ## 9. Planned
 
 - Removing the data port of section 4, once the host port has been used by a real host program.
-- Keying a transmitter and choosing sound devices, which the modem leaves to others today.
+- Keying by a serial port's RTS or DTR line, which many simple interfaces use. Today that needs rigctld in between.
+- Tolerance of a carrier frequency offset between two radios, which the modem has never had to face.
 
 - Choosing the sound devices by name, so the modem can drive a radio's audio interface or a virtual audio cable.
 - Transmit keying (push-to-talk) for a radio.

@@ -4,6 +4,35 @@ All notable changes to Ratchet are recorded here. The project was called Braza u
 
 ## Unreleased
 
+### Receiver
+
+- The channel estimate is fitted across frequency by least squares, for a spread of path delay the receiver picks for each transmission, where it used to draw straight lines between pilots. Nothing on the air changes.
+- The thresholds of eight of the eleven levels fall by 0.5 to 1 dB.
+- With two paths 2 ms apart, the old receiver could not use its fast levels at any SNR. On the poor-multipath profile at 20 dB the baseline rises from 675 to 1,657 bit/s and incremental redundancy from 1,664 to 2,446.
+- Every published figure is rerun. The better receiver helps the baseline most, so hybrid ARQ's gain is smaller than reported before: 58%, 39% and 25% at 0, 6 and 12 dB for incremental redundancy, where it was 59%, 47% and 38%; 27 to 32% with bursts, where it was 35 to 38%.
+- The room measurements (`rooms.tsv`) are not rerun.
+
+### Chase repeats
+
+- A Chase repeat now puts its bits on other carriers than the transmission before it. It used to put the same bits on the same carriers, so those under a narrow interfering signal stayed under it and combining gained nothing there. This changes what Chase mode transmits from the second transmission of a packet on; discard and incremental redundancy are untouched, and their figures are identical.
+- With an interfering signal in the band Chase carries 20 to 85% more than before (729 to 1,259 bit/s in the case that prompted it). Without one it is unchanged within 3%.
+- It had looked as if plain discard beat Chase under interference. Most of that was the margins: discard's default is 4 dB more cautious, and with the same margin the three modes were level.
+- With part of the band jammed, the levels no longer fail in order: the lightly coded ones (rates 3/4 and 5/6) fail at an SNR where 16-QAM at rate 1/2 gets through, and one margin for all levels cannot say so.
+- `--learn-levels`, off by default: the receiver also keeps a margin for each level, raised when that level fails although the SNR measured on the failed transmission says it should have worked. With an interfering signal in the band this adds 29% for discard, 10% for Chase and 2% for incremental redundancy over six cases. Without one it is within 2% for discard and Chase and costs incremental redundancy 0.5% on average, 4% at worst. Measured by `margins 900 2 levels`, in `modem/results/levels.tsv`. With the option off, all 60 cases are identical to before.
+
+### For on-air tests
+
+- Sound devices can be chosen by name: `--audio-in`, `--audio-out`, and `--list-audio` to see them.
+- Keying a transmitter through Hamlib's `rigctld` (`--rigctld`, with `--ptt-lead-ms` and `--ptt-tail-ms`). The modem unkeys when it starts, when it stops and when it is interrupted, and never holds the transmitter keyed for more than 30 s.
+- A tone before each transmission for radios keyed by VOX (`--vox-tone`).
+- `modem/ptt_test.py` checks keying against a stand-in for rigctld. None of this has met a radio.
+- `profiles` takes a Doppler spread and a delay, to measure a channel of your choosing.
+
+### Direction
+
+- Ratchet is a research project and says so in the README: measurements and code that reproduces them, with no support and no plan to seek gateway adoption.
+- A new measurement, `cargo run --release --example profiles`: the three repeat modes on white noise, good multipath (0.5 ms, 0.1 Hz) and poor multipath (2 ms, 1 Hz) from 0 to 20 dB. Results in `modem/results/profiles.tsv`.
+
 ### Host interface
 
 - The host interface is built. `ratchet-modem --host-port 7300` waits for a host program, which sets the call sign, listens or calls, sends and receives, and closes, all over one connection of Protocol Buffers messages (`docs/host-interface.md`, `docs/host.proto`).

@@ -1,37 +1,37 @@
 channel	mode	policy	bit/s	repeat_frac
-steady 20 dB, 100 Hz wide at 1000 Hz, equal power	Discard	default	1633	0.01
-steady 20 dB, 100 Hz wide at 1000 Hz, equal power	Discard	learned	1277	0.01
-steady 20 dB, 100 Hz wide at 1000 Hz, equal power	Chase	default	811	0.28
-steady 20 dB, 100 Hz wide at 1000 Hz, equal power	Chase	learned	836	0.07
-steady 20 dB, 100 Hz wide at 1000 Hz, equal power	Ir	default	1441	0.99
+steady 20 dB, 100 Hz wide at 1000 Hz, equal power	Discard	default	1739	0.00
+steady 20 dB, 100 Hz wide at 1000 Hz, equal power	Discard	learned	1497	0.00
+steady 20 dB, 100 Hz wide at 1000 Hz, equal power	Chase	default	1259	0.98
+steady 20 dB, 100 Hz wide at 1000 Hz, equal power	Chase	learned	1574	0.17
+steady 20 dB, 100 Hz wide at 1000 Hz, equal power	Ir	default	1440	0.99
 steady 20 dB, 100 Hz wide at 1000 Hz, equal power	Ir	learned	1668	0.37
-steady 20 dB, 100 Hz wide at 1000 Hz, 10 dB down	Discard	default	1159	0.28
-steady 20 dB, 100 Hz wide at 1000 Hz, 10 dB down	Discard	learned	1974	0.02
-steady 20 dB, 100 Hz wide at 1000 Hz, 10 dB down	Chase	default	1387	0.24
-steady 20 dB, 100 Hz wide at 1000 Hz, 10 dB down	Chase	learned	1951	0.13
+steady 20 dB, 100 Hz wide at 1000 Hz, 10 dB down	Discard	default	1086	0.24
+steady 20 dB, 100 Hz wide at 1000 Hz, 10 dB down	Discard	learned	1898	0.00
+steady 20 dB, 100 Hz wide at 1000 Hz, 10 dB down	Chase	default	1444	0.99
+steady 20 dB, 100 Hz wide at 1000 Hz, 10 dB down	Chase	learned	2001	0.19
 steady 20 dB, 100 Hz wide at 1000 Hz, 10 dB down	Ir	default	2046	0.99
-steady 20 dB, 100 Hz wide at 1000 Hz, 10 dB down	Ir	learned	2219	0.38
-steady 20 dB, 10 Hz wide at 1203 Hz, equal power	Discard	default	1390	0.01
-steady 20 dB, 10 Hz wide at 1203 Hz, equal power	Discard	learned	1163	0.00
-steady 20 dB, 10 Hz wide at 1203 Hz, equal power	Chase	default	769	0.35
-steady 20 dB, 10 Hz wide at 1203 Hz, equal power	Chase	learned	1027	0.10
-steady 20 dB, 10 Hz wide at 1203 Hz, equal power	Ir	default	1446	0.99
-steady 20 dB, 10 Hz wide at 1203 Hz, equal power	Ir	learned	1258	0.39
-steady 20 dB, 500 Hz wide at 900 Hz, 3 dB down	Discard	default	395	0.00
-steady 20 dB, 500 Hz wide at 900 Hz, 3 dB down	Discard	learned	677	0.00
-steady 20 dB, 500 Hz wide at 900 Hz, 3 dB down	Chase	default	488	0.83
-steady 20 dB, 500 Hz wide at 900 Hz, 3 dB down	Chase	learned	700	0.13
-steady 20 dB, 500 Hz wide at 900 Hz, 3 dB down	Ir	default	1037	0.98
-steady 20 dB, 500 Hz wide at 900 Hz, 3 dB down	Ir	learned	800	0.39
-fading 6 dB 0.2 Hz, 100 Hz wide at 1000 Hz, equal power	Discard	default	349	0.00
-fading 6 dB 0.2 Hz, 100 Hz wide at 1000 Hz, equal power	Discard	learned	358	0.00
-fading 6 dB 0.2 Hz, 100 Hz wide at 1000 Hz, equal power	Chase	default	374	0.42
-fading 6 dB 0.2 Hz, 100 Hz wide at 1000 Hz, equal power	Chase	learned	402	0.14
-fading 6 dB 0.2 Hz, 100 Hz wide at 1000 Hz, equal power	Ir	default	516	0.53
-fading 6 dB 0.2 Hz, 100 Hz wide at 1000 Hz, equal power	Ir	learned	487	0.36
-fading 12 dB 0.2 Hz, 100 Hz wide at 1500 Hz, equal power	Discard	default	381	0.02
-fading 12 dB 0.2 Hz, 100 Hz wide at 1500 Hz, equal power	Discard	learned	457	0.00
-fading 12 dB 0.2 Hz, 100 Hz wide at 1500 Hz, equal power	Chase	default	398	0.21
-fading 12 dB 0.2 Hz, 100 Hz wide at 1500 Hz, equal power	Chase	learned	391	0.08
-fading 12 dB 0.2 Hz, 100 Hz wide at 1500 Hz, equal power	Ir	default	747	0.76
-fading 12 dB 0.2 Hz, 100 Hz wide at 1500 Hz, equal power	Ir	learned	672	0.39
+steady 20 dB, 100 Hz wide at 1000 Hz, 10 dB down	Ir	learned	2196	0.38
+steady 20 dB, 10 Hz wide at 1203 Hz, equal power	Discard	default	1692	0.00
+steady 20 dB, 10 Hz wide at 1203 Hz, equal power	Discard	learned	1438	0.01
+steady 20 dB, 10 Hz wide at 1203 Hz, equal power	Chase	default	1285	0.99
+steady 20 dB, 10 Hz wide at 1203 Hz, equal power	Chase	learned	1561	0.17
+steady 20 dB, 10 Hz wide at 1203 Hz, equal power	Ir	default	1479	0.99
+steady 20 dB, 10 Hz wide at 1203 Hz, equal power	Ir	learned	1612	0.37
+steady 20 dB, 500 Hz wide at 900 Hz, 3 dB down	Discard	default	367	0.02
+steady 20 dB, 500 Hz wide at 900 Hz, 3 dB down	Discard	learned	718	0.01
+steady 20 dB, 500 Hz wide at 900 Hz, 3 dB down	Chase	default	879	0.97
+steady 20 dB, 500 Hz wide at 900 Hz, 3 dB down	Chase	learned	780	0.19
+steady 20 dB, 500 Hz wide at 900 Hz, 3 dB down	Ir	default	1056	0.98
+steady 20 dB, 500 Hz wide at 900 Hz, 3 dB down	Ir	learned	821	0.38
+fading 6 dB 0.2 Hz, 100 Hz wide at 1000 Hz, equal power	Discard	default	341	0.00
+fading 6 dB 0.2 Hz, 100 Hz wide at 1000 Hz, equal power	Discard	learned	341	0.00
+fading 6 dB 0.2 Hz, 100 Hz wide at 1000 Hz, equal power	Chase	default	480	0.68
+fading 6 dB 0.2 Hz, 100 Hz wide at 1000 Hz, equal power	Chase	learned	406	0.15
+fading 6 dB 0.2 Hz, 100 Hz wide at 1000 Hz, equal power	Ir	default	556	0.57
+fading 6 dB 0.2 Hz, 100 Hz wide at 1000 Hz, equal power	Ir	learned	492	0.37
+fading 12 dB 0.2 Hz, 100 Hz wide at 1500 Hz, equal power	Discard	default	384	0.04
+fading 12 dB 0.2 Hz, 100 Hz wide at 1500 Hz, equal power	Discard	learned	497	0.00
+fading 12 dB 0.2 Hz, 100 Hz wide at 1500 Hz, equal power	Chase	default	719	0.95
+fading 12 dB 0.2 Hz, 100 Hz wide at 1500 Hz, equal power	Chase	learned	572	0.18
+fading 12 dB 0.2 Hz, 100 Hz wide at 1500 Hz, equal power	Ir	default	764	0.77
+fading 12 dB 0.2 Hz, 100 Hz wide at 1500 Hz, equal power	Ir	learned	677	0.38

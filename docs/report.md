@@ -241,7 +241,7 @@ A sample-level modem of our own design reproduces the shape of the link-level re
 | Part | Choice |
 | --- | --- |
 | Waveform | OFDM at complex baseband, 61 carriers 31.25 Hz apart (1.9 kHz), 32 ms symbols, 8 ms cyclic prefix |
-| Pilots | Every fourth carrier, averaged over three symbols and interpolated across frequency |
+| Pilots | Every fourth carrier, averaged over three symbols and fitted across frequency |
 | Frame | 125 symbols (5 s), with a 24-bit header at very low rate scattered through it |
 | Code | Rate-1/3 convolutional code, constraint length 7, soft-decision Viterbi decoder |
 | Speed levels | QPSK at rates 1/12 to 5/6 and 16-QAM at rates 1/2 to 5/6: 11 levels |
@@ -283,9 +283,11 @@ Thirty simulated minutes per figure, over two realisations of the channel, two p
 
 | Mean SNR | Discard | Chase | Incremental redundancy |
 | --- | --- | --- | --- |
-| 0 dB | 195 bit/s | 311 bit/s (+59%) | 311 bit/s (+59%) |
-| 6 dB | 519 bit/s | 671 bit/s (+29%) | 763 bit/s (+47%) |
-| 12 dB | 1091 bit/s | 1321 bit/s (+21%) | 1509 bit/s (+38%) |
+| 0 dB | 204 bit/s | 318 bit/s (+56%) | 322 bit/s (+58%) |
+| 6 dB | 559 bit/s | 731 bit/s (+31%) | 778 bit/s (+39%) |
+| 12 dB | 1247 bit/s | 1400 bit/s (+12%) | 1560 bit/s (+25%) |
+
+The receiver's channel estimate was improved in December 2026, which helped the baseline more than it helped hybrid ARQ: the same table read +59%, +47% and +38% for incremental redundancy before. On a channel with a long delay between paths (2 ms, 1 Hz Doppler spread) the old receiver could not use its fast levels at any signal strength, and hybrid ARQ's gain there fell from 146% to 48% at 20 dB once it could. The measurements before and after are in `modem/results/profiles-before.tsv` and `profiles.tsv`.
 
 The Python test modem gave 56% and 63% at 0 dB and 30% and 48% at 6 dB for Chase and incremental redundancy, so the two agree.
 

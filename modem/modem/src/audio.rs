@@ -1,5 +1,5 @@
-//! Sound-card audio: the default output and input devices, converted to and
-//! from the modem's 8 kHz. Built only with `--features soundcard`.
+//! Sound-card audio: the default output and input devices, or ones chosen by
+//! name, converted to and from the modem's 8 kHz. Built only with `--features soundcard`.
 
 use ratchet_core::resample::{Down, Up};
 use ratchet_core::FS;
@@ -30,13 +30,50 @@ fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
+fn device_name(d: &cpal::Device) -> String {
+    d.description().map(|x| x.name().to_string()).unwrap_or_else(|_| "?".into())
+}
+
+/// The one device whose name contains `want`, ignoring case; an exact match
+/// wins over a partial one.
+fn pick(devices: Vec<cpal::Device>, want: &str, kind: &str) -> Result<cpal::Device, String> {
+    let lower = want.to_lowercase();
+    let names: Vec<String> = devices.iter().map(device_name).collect();
+    let exact: Vec<usize> = (0..names.len()).filter(|&i| names[i].to_lowercase() == lower).collect();
+    let partial: Vec<usize> = (0..names.len()).filter(|&i| names[i].to_lowercase().contains(&lower)).collect();
+    let found = if exact.len() == 1 { exact } else { partial };
+    match found.len() {
+        1 => Ok(devices.into_iter().nth(found[0]).unwrap()),
+        0 => Err(format!("no audio {kind} device has {want:?} in its name; there are: {}", names.join(", "))),
+        _ => Err(format!(
+            "{want:?} fits more than one audio {kind} device: {}",
+            found.iter().map(|&i| names[i].clone()).collect::<Vec<_>>().join(", ")
+        )),
+    }
+}
+
+/// The names of the input and the output devices, for `--list-audio`.
+pub fn list() -> Result<(Vec<String>, Vec<String>), String> {
+    let host = cpal::default_host();
+    Ok((
+        host.input_devices().map_err(err)?.map(|d| device_name(&d)).collect(),
+        host.output_devices().map_err(err)?.map(|d| device_name(&d)).collect(),
+    ))
+}
+
 impl Audio {
-    pub fn open() -> Result<Audio, String> {
+    /// Opens the devices whose names contain the given text, or the system's
+    /// defaults.
+    pub fn open(want_in: Option<&str>, want_out: Option<&str>) -> Result<Audio, String> {
         let host = cpal::default_host();
-        let input = host.default_input_device().ok_or("no audio input device")?;
-        let output = host
-            .default_output_device()
-            .ok_or("no audio output device")?;
+        let input = match want_in {
+            Some(w) => pick(host.input_devices().map_err(err)?.collect(), w, "input")?,
+            None => host.default_input_device().ok_or("no audio input device")?,
+        };
+        let output = match want_out {
+            Some(w) => pick(host.output_devices().map_err(err)?.collect(), w, "output")?,
+            None => host.default_output_device().ok_or("no audio output device")?,
+        };
         let in_cfg = input.default_input_config().map_err(err)?;
         let out_cfg = output.default_output_config().map_err(err)?;
         let (in_rate, out_rate) = (in_cfg.sample_rate() as f64, out_cfg.sample_rate() as f64);
@@ -116,11 +153,7 @@ impl Audio {
         in_stream.play().map_err(err)?;
         out_stream.play().map_err(err)?;
 
-        let name = |d: &cpal::Device| {
-            d.description()
-                .map(|x| x.name().to_string())
-                .unwrap_or_else(|_| "?".into())
-        };
+        let name = device_name;
         let description = format!(
             "input \"{}\" at {} Hz, output \"{}\" at {} Hz",
             name(&input),

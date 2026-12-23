@@ -55,6 +55,8 @@ pub struct HostPort {
     in_session: bool,
     /// The station is still leaving a session of the host before this one.
     stale: bool,
+    /// The modem keys the transmitter itself and needs at least this lead.
+    pub min_key_lead_ms: u32,
     /// (seconds, bytes sent, bytes received) once a second, for the rates.
     history: VecDeque<(f64, u64, u64)>,
 }
@@ -121,6 +123,7 @@ impl HostPort {
             keyed: false,
             in_session: false,
             stale: false,
+            min_key_lead_ms: 0,
             history: VecDeque::new(),
         })
     }
@@ -217,7 +220,7 @@ impl HostPort {
             if let Some(c) = &mut self.conn {
                 c.greeted = true;
             }
-            st.set_key_lead(KEY_LEAD_MS as u64 * FS as u64 / 1000);
+            st.set_key_lead(KEY_LEAD_MS.max(self.min_key_lead_ms) as u64 * FS as u64 / 1000);
             st.set_link_timeout(120);
             // A host arriving finds an idle station, and is told so.
             self.status = None;
@@ -245,7 +248,7 @@ impl HostPort {
                         st.set_my_call(&call);
                     }
                     if key_lead_ms != 0 {
-                        st.set_key_lead(key_lead_ms as u64 * FS as u64 / 1000);
+                        st.set_key_lead(key_lead_ms.max(self.min_key_lead_ms) as u64 * FS as u64 / 1000);
                     }
                     if link_timeout_s != 0 {
                         st.set_link_timeout(link_timeout_s);

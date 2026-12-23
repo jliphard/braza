@@ -59,6 +59,14 @@ const MARGIN_MIN: f32 = -8.0;
 const MARGIN_MAX: f32 = 12.0;
 /// Old rule (Policy::Fixed): the step down after a quick success.
 const BACKOFF_DOWN: f32 = 0.25;
+/// Per-level learning: dB added to a level for a failure its SNR does not
+/// explain, taken back for a success, and faded per transmission received.
+const PENALTY_UP: f32 = 1.0;
+const PENALTY_DOWN: f32 = 0.2;
+const PENALTY_FADE: f32 = 0.02;
+const PENALTY_MAX: f32 = 12.0;
+/// A failure is unexplained if the SNR was this far above the level's threshold.
+const PENALTY_SLACK: f32 = 1.5;
 
 /// How the receiver sets its safety margin.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -234,6 +242,9 @@ pub struct Station {
     expected: u32,
     margin: f32,
     backoff_db: f32,
+    /// Extra margin learned for each level, in dB (see `set_level_learning`).
+    level_penalty: [f32; LEVELS.len()],
+    learn_levels: bool,
     out: Vec<u8>,
     ended: bool,
     // Session.
@@ -359,6 +370,8 @@ impl Station {
             delivered_pkt: None,
             expected: 0,
             backoff_db: 0.0,
+            level_penalty: [0.0; LEVELS.len()],
+            learn_levels: false,
             out: Vec::new(),
             ended: false,
             log: Vec::new(),
@@ -398,6 +411,12 @@ impl Station {
             c.my = my.to_string();
         }
         true
+    }
+
+    /// Receiver: learn an extra margin for each speed level from its own
+    /// failures, on top of the margin for all. Off unless asked for.
+    pub fn set_level_learning(&mut self, on: bool) {
+        self.learn_levels = on;
     }
 
     /// Whether to answer calls addressed to this station.
@@ -1160,10 +1179,13 @@ impl Station {
                         .map(|i| p.code[p.order[(start + i) % p.order.len()] as usize])
                         .collect();
                     let mut wave = chirp(true);
+                    // A Chase repeat carries the same bits, on other cells.
+                    self.ofdm.arrangement = if self.cfg.mode == Mode::Chase { p.txn } else { 0 };
                     wave.extend(
                         self.ofdm
                             .modulate(&encode(&hdr.to_bits()), &bits, nsym, bps),
                     );
+                    self.ofdm.arrangement = 0;
                     self.note(format!(
                         "send  packet {:2} level {:2} transmission {} ({} symbols, {} bytes{})",
                         hdr.pkt,
@@ -1609,7 +1631,38 @@ impl Station {
                             self.margin = self.margin.clamp(MARGIN_MIN, MARGIN_MAX);
                         }
                     }
-                    let level = frame::select(snr, self.margin + self.backoff_db);
+                    let mut level = frame::select(snr, self.margin + self.backoff_db);
+                    if self.learn_levels {
+                        // A level that fails although the SNR measured on that
+                        // very transmission says it should not have is held
+                        // against that level alone. Interference in part of the
+                        // band does this to the lightly coded levels and leaves
+                        // the heavily coded ones alone, which one margin for
+                        // all levels cannot express.
+                        let l = frame::equiv(hdr.level);
+                        if fresh {
+                            // What the transmissions so far add up to, roughly.
+                            let gain = match hdr.mode {
+                                Mode::Discard => 0.0,
+                                Mode::Chase => 10.0 * ((hdr.txn + 1) as f32).log10(),
+                                Mode::Ir => [0.0, 1.5, 4.0, 6.0, 7.0, 8.0][hdr.txn.min(5)],
+                            };
+                            if !accepted && snr + gain >= frame::THRESHOLDS[l] + PENALTY_SLACK {
+                                self.level_penalty[l] = (self.level_penalty[l] + PENALTY_UP).min(PENALTY_MAX);
+                            } else if accepted {
+                                self.level_penalty[l] = (self.level_penalty[l] - PENALTY_DOWN).max(0.0);
+                            }
+                            // Every penalty fades, so that a level is tried again.
+                            for p in self.level_penalty.iter_mut() {
+                                *p = (*p - PENALTY_FADE).max(0.0);
+                            }
+                        }
+                        let m = self.margin + self.backoff_db;
+                        level = (0..LEVELS.len())
+                            .rev()
+                            .find(|&l| frame::THRESHOLDS[l] + m + self.level_penalty[l] <= snr)
+                            .unwrap_or(0);
+                    }
                     self.asked = level;
                     self.link = Some((snr, frame::equiv(hdr.level)));
                     self.note(format!(
@@ -1727,7 +1780,9 @@ impl Station {
         self.stats.transmissions += 1;
         let bps = frame::spec(hdr.level).bps;
         let a = (start - self.rx_base) as usize;
+        self.ofdm.arrangement = if hdr.mode == Mode::Chase { hdr.txn as usize } else { 0 };
         let soft = self.ofdm.demodulate(&self.rx[a..a + nsym * SYM], nsym, bps);
+        self.ofdm.arrangement = 0;
         self.last_heard = self.now;
         if self.delivered_pkt == Some(hdr.pkt) {
             return (true, soft.snr_db, false); // our earlier acknowledgement was lost

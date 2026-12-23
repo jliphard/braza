@@ -1,0 +1,16 @@
+profile	snr_db	discard	chase	ir	chase_gain	ir_gain	ir_bytes_per_min	ir_lowest_seed	ir_highest_seed
+white noise	0	277	556	535	+100%	+93%	4015	532	539
+white noise	5	868	1025	978	+18%	+13%	7335	961	995
+white noise	10	1747	1454	1799	-17%	+3%	13489	1776	1810
+white noise	15	2922	2922	2922	+0%	+0%	21918	2922	2922
+white noise	20	2922	2922	2922	+0%	+0%	21918	2922	2922
+good multipath	0	173	312	311	+80%	+80%	2332	284	335
+good multipath	5	440	648	689	+47%	+57%	5171	663	717
+good multipath	10	816	1145	1281	+40%	+57%	9609	1237	1324
+good multipath	15	1337	1648	1967	+23%	+47%	14756	1925	2000
+good multipath	20	2106	2348	2602	+12%	+24%	19517	2543	2645
+poor multipath	0	150	284	303	+90%	+103%	2276	293	314
+poor multipath	5	469	588	661	+25%	+41%	4959	649	677
+poor multipath	10	638	1105	1223	+73%	+92%	9170	1219	1225
+poor multipath	15	1594	1450	1760	-9%	+10%	13199	1725	1794
+poor multipath	20	1657	1978	2446	+19%	+48%	18348	2429	2469

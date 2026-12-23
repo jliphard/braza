@@ -125,12 +125,13 @@ impl Bursts {
     }
 }
 
-fn run(ch: Chan, mode: Mode, margin: f32, policy: Policy, seed: u64, secs: f64) -> (f64, f64) {
+fn run(ch: Chan, mode: Mode, margin: f32, policy: Policy, levels: bool, seed: u64, secs: f64) -> (f64, f64) {
     let mut r = Rng::new(seed);
     let data: Vec<u8> = (0..(secs * 400.0) as usize).map(|_| r.next_u64() as u8).collect();
     let cfg = |role| Config { role, mode, margin_db: margin, start_level: 2, policy, calls: None };
     let mut a = Station::new(cfg(Role::Send));
     let mut b = Station::new(cfg(Role::Recv));
+    b.set_level_learning(levels);
     a.push_data(&data);
     let mut to_a = Watterson::new(ch.snr, ch.doppler, 1.0, 1000 + seed, 100 + seed);
     let mut to_b = Watterson::new(ch.snr, ch.doppler, 1.0, 1000 + seed, 200 + seed);
@@ -198,8 +199,9 @@ fn main() {
             Chan { name: "room D/R 15 + bursts", snr: 25.0, doppler: 0.0, burst_snr: Some(10.0), room: Some(15.0), interferer: None },
         ];
     }
-    if which == "interferer" {
+    if which == "interferer" || which == "levels" {
         let c = |name, snr, doppler, i| Chan { name, snr, doppler, burst_snr: None, room: None, interferer: Some(i) };
+        let ordinary = if which == "levels" { chans.clone() } else { Vec::new() };
         chans = vec![
             c("steady 20 dB, 100 Hz wide at 1000 Hz, equal power", 20.0, 0.0, (1000.0, 100.0, 0.0)),
             c("steady 20 dB, 100 Hz wide at 1000 Hz, 10 dB down", 20.0, 0.0, (1000.0, 100.0, 10.0)),
@@ -208,6 +210,7 @@ fn main() {
             c("fading 6 dB 0.2 Hz, 100 Hz wide at 1000 Hz, equal power", 6.0, 0.2, (1000.0, 100.0, 0.0)),
             c("fading 12 dB 0.2 Hz, 100 Hz wide at 1500 Hz, equal power", 12.0, 0.2, (1500.0, 100.0, 0.0)),
         ];
+        chans.extend(ordinary);
     }
     if which == "tuneroom" || which == "finalroom" {
         chans = vec![
@@ -243,10 +246,14 @@ fn main() {
         pols.push(("default".into(), None, Policy::Fixed, false));
         pols.push(("learned".into(), None, Policy::Auto, false));
     }
+    if which == "levels" {
+        pols.push(("default".into(), None, Policy::Fixed, false));
+        pols.push(("per-level".into(), None, Policy::Fixed, true));
+    }
     if which == "readapt" {
         for m in [0.0, 2.0, 4.0] {
             pols.push((format!("fixed{m:+.0}"), Some(m), Policy::Fixed, false));
-            pols.push((format!("readapt{m:+.0}"), Some(m), Policy::Fixed, true));
+            pols.push((format!("readapt{m:+.0}"), Some(m), Policy::Fixed, false));
         }
     }
     let modes = [Mode::Discard, Mode::Chase, Mode::Ir];
@@ -270,9 +277,8 @@ fn main() {
                 let Some((ci, mi, pi, seed)) = jobs.lock().unwrap().pop() else { break };
                 let mode = [Mode::Discard, Mode::Chase, Mode::Ir][mi];
                 let start = [2.0, -2.0, -3.0][mi];
-                let (_, m, pol, re) = &pols[pi];
-                let _ = re;
-                let (bps, rep) = run(chans[ci], mode, m.unwrap_or(start), *pol, seed, secs);
+                let (_, m, pol, levels) = &pols[pi];
+                let (bps, rep) = run(chans[ci], mode, m.unwrap_or(start), *pol, *levels, seed, secs);
                 out.lock().unwrap().push((ci, mi, pi, seed, bps, rep));
             })
         })

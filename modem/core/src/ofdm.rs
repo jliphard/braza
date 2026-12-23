@@ -69,13 +69,91 @@ pub struct Soft {
     pub snr_db: f32,
 }
 
+/// Arrangements of payload bits on cells (see `Ofdm::arrangement`).
+pub const ARRANGEMENTS: usize = 4;
+
+/// Half-widths, in seconds, of the spreads of path delay the channel
+/// estimate is fitted for. The receiver tries each and keeps the one that
+/// predicts the pilots best.
+const DELAY_HALF_WIDTHS: [f64; 4] = [0.4e-3, 1.2e-3, 2.5e-3, 4.5e-3];
+/// Noise power assumed at a pilot, relative to the channel's, when fitting.
+const FIT_NOISE: f64 = 0.05;
+
+/// Turns the channel measured at the pilots into the channel at every
+/// carrier, for channels whose paths lie within one spread of delay. It is
+/// the linear estimate with the least mean squared error for paths anywhere
+/// in that spread: narrower spreads average more noise away, wider ones
+/// follow a channel that changes faster across frequency.
+struct Fit {
+    /// Carrier values from pilot values, NUSED rows of NPIL.
+    carriers: Vec<f32>,
+    /// Pilot values from pilot values, NPIL rows of NPIL.
+    pilots: Vec<f32>,
+}
+
+impl Fit {
+    fn new(half_width: f64) -> Fit {
+        // Correlation of the channel at two frequencies `df` apart, for paths
+        // spread evenly over delays from -half_width to +half_width.
+        let corr = |df: f64| {
+            let x = std::f64::consts::PI * 2.0 * half_width * df;
+            if x.abs() < 1e-9 { 1.0 } else { x.sin() / x }
+        };
+        let spacing = crate::FS as f64 / NFFT as f64;
+        let n = NPIL;
+        // Invert (R + noise I) by Gauss-Jordan elimination; it is symmetric
+        // and positive definite.
+        let mut a = vec![0f64; n * 2 * n];
+        for i in 0..n {
+            for j in 0..n {
+                a[i * 2 * n + j] = corr((i as f64 - j as f64) * PILOT_STEP as f64 * spacing) + if i == j { FIT_NOISE } else { 0.0 };
+            }
+            a[i * 2 * n + n + i] = 1.0;
+        }
+        for i in 0..n {
+            let big = (i..n).max_by(|&x, &y| a[x * 2 * n + i].abs().total_cmp(&a[y * 2 * n + i].abs())).unwrap();
+            for k in 0..2 * n {
+                a.swap(i * 2 * n + k, big * 2 * n + k);
+            }
+            let d = a[i * 2 * n + i];
+            for k in 0..2 * n {
+                a[i * 2 * n + k] /= d;
+            }
+            for r in 0..n {
+                if r != i {
+                    let f = a[r * 2 * n + i];
+                    for k in 0..2 * n {
+                        a[r * 2 * n + k] -= f * a[i * 2 * n + k];
+                    }
+                }
+            }
+        }
+        let inv = |i: usize, j: usize| a[i * 2 * n + n + j];
+        let row = |at: f64| -> Vec<f32> {
+            (0..n)
+                .map(|j| (0..n).map(|k| corr((at - (k * PILOT_STEP) as f64) * spacing) * inv(k, j)).sum::<f64>() as f32)
+                .collect()
+        };
+        Fit {
+            carriers: (0..NUSED).flat_map(|c| row(c as f64)).collect(),
+            pilots: (0..n).flat_map(|p| row((p * PILOT_STEP) as f64)).collect(),
+        }
+    }
+}
+
 pub struct Ofdm {
+    fits: Vec<Fit>,
     fft: Fft,
     pilots: Vec<C>,
     data_carriers: Vec<usize>,
     hdr_cells: Vec<u32>,
     hdr_mask: Vec<bool>,
-    layouts: HashMap<(usize, usize), Layout>,
+    layouts: HashMap<(usize, usize, usize), Layout>,
+    /// Which arrangement of payload bits on cells the next transmission made
+    /// or read uses, 0 to `ARRANGEMENTS` - 1. Chase repeats step through
+    /// them, so that bits which sat under a narrow interfering signal the
+    /// first time sit elsewhere the next. Everything else uses 0.
+    pub arrangement: usize,
     derot: Vec<C>,
     amp: f32,
 }
@@ -118,12 +196,14 @@ impl Ofdm {
             })
             .collect();
         Ofdm {
+            fits: DELAY_HALF_WIDTHS.iter().map(|w| Fit::new(*w)).collect(),
             fft: Fft::new(NFFT),
             pilots,
             data_carriers,
             hdr_cells,
             hdr_mask,
             layouts: HashMap::new(),
+            arrangement: 0,
             derot,
             amp: TX_RMS * (2.0 / NUSED as f32).sqrt(),
         }
@@ -131,12 +211,13 @@ impl Ofdm {
 
     fn layout(&mut self, nsym: usize, bps: usize) -> &Layout {
         let mask = &self.hdr_mask;
-        self.layouts.entry((nsym, bps)).or_insert_with(|| {
+        let arr = self.arrangement % ARRANGEMENTS;
+        self.layouts.entry((nsym, bps, arr)).or_insert_with(|| {
             let pay_cells: Vec<u32> = (0..(nsym * NDAT) as u32)
                 .filter(|&c| (c as usize) >= mask.len() || !mask[c as usize])
                 .collect();
             let mut perm: Vec<u32> = (0..(pay_cells.len() * bps) as u32).collect();
-            Rng::new(0x0B7A_2B00 + (nsym * 8 + bps) as u64).shuffle(&mut perm);
+            Rng::new(0x0B7A_2B00 + (nsym * 8 + bps) as u64 + 0x1_0000 * arr as u64).shuffle(&mut perm);
             Layout { pay_cells, perm }
         })
     }
@@ -225,7 +306,11 @@ impl Ofdm {
     }
 
     /// Channel estimate for every carrier of every symbol: pilots averaged over
-    /// three symbols, then interpolated linearly across frequency.
+    /// three symbols, then fitted across frequency (see `Fit`).
+    ///
+    /// The fit is made for several spreads of path delay. For each, every
+    /// pilot is predicted from the other fifteen, and the spread whose
+    /// predictions come closest over the whole transmission is used.
     ///
     /// Also returns, for each symbol and pilot, the noise power per carrier
     /// implied by how far the pilot sits from its three-symbol average. Unlike
@@ -292,17 +377,62 @@ impl Ofdm {
                 }
             })
             .collect();
-        let mut h = vec![C::ZERO; nsym * NUSED];
-        let mut row = [C::ZERO; NPIL];
+        let mut rows = vec![C::ZERO; nsym * NPIL];
         for s in 0..nsym {
             for p in 0..NPIL {
                 let (l, u, f) = near[p];
-                row[p] = sm[s * NPIL + l].scale(1.0 - f) + sm[s * NPIL + u].scale(f);
+                rows[s * NPIL + p] = sm[s * NPIL + l].scale(1.0 - f) + sm[s * NPIL + u].scale(f);
             }
+        }
+        // The paths' mean delay shows as a steady turn of phase from one
+        // pilot to the next. Take it out, so that the delays left lie either
+        // side of zero, and put it back afterwards.
+        let mut turn = C::ZERO;
+        for s in 0..nsym {
+            for p in 0..NPIL - 1 {
+                turn += rows[s * NPIL + p + 1] * rows[s * NPIL + p].conj();
+            }
+        }
+        let step = turn.im.atan2(turn.re);
+        for s in 0..nsym {
+            for p in 0..NPIL {
+                rows[s * NPIL + p] = rows[s * NPIL + p] * C::polar(1.0, -step * p as f32);
+            }
+        }
+        // Which spread of delay predicts each pilot best from the others?
+        // For a fit of this kind, the error of the prediction made without a
+        // pilot is the error made with it, divided by one minus the weight
+        // the pilot has on itself.
+        let mut best = (f32::MAX, 0);
+        for (k, fit) in self.fits.iter().enumerate() {
+            let mut err = 0f32;
+            for s in 0..nsym {
+                let r = &rows[s * NPIL..(s + 1) * NPIL];
+                for p in 0..NPIL {
+                    let w = &fit.pilots[p * NPIL..(p + 1) * NPIL];
+                    let mut v = C::ZERO;
+                    for (q, x) in r.iter().enumerate() {
+                        v += x.scale(w[q]);
+                    }
+                    err += (r[p] - v).norm_sqr() / (1.0 - w[p]).powi(2);
+                }
+            }
+            if err < best.0 {
+                best = (err, k);
+            }
+        }
+        let fit = &self.fits[best.1];
+        let back: Vec<C> = (0..NUSED).map(|c| C::polar(1.0, step * c as f32 / PILOT_STEP as f32)).collect();
+        let mut h = vec![C::ZERO; nsym * NUSED];
+        for s in 0..nsym {
+            let r = &rows[s * NPIL..(s + 1) * NPIL];
             for c in 0..NUSED {
-                let i = (c / PILOT_STEP).min(NPIL - 2);
-                let f = (c - i * PILOT_STEP) as f32 / PILOT_STEP as f32;
-                h[s * NUSED + c] = row[i].scale(1.0 - f) + row[i + 1].scale(f);
+                let w = &fit.carriers[c * NPIL..(c + 1) * NPIL];
+                let mut v = C::ZERO;
+                for (q, x) in r.iter().enumerate() {
+                    v += x.scale(w[q]);
+                }
+                h[s * NUSED + c] = v * back[c];
             }
         }
         (h, resid, factor)

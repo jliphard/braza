@@ -111,7 +111,7 @@ QPSK, 2 bits (b0, b1) per cell: ((b0 = 0 ? +1 : −1) + i (b1 = 0 ? +1 : −1)) 
 
 Header cells always use QPSK. Payload cells use the level's modulation.
 
-Payload interleaving. For a transmission of S symbols at b bits per cell, with N payload bits: seed the generator with `0x0B7A2B00 + 8 S + b` and shuffle the list 0 … N − 1 to get `perm`. Payload bit i goes to interleaved position `perm[i]`. Payload cell m (in ascending cell order) takes interleaved bits m b to m b + b − 1.
+Payload interleaving. For a transmission of S symbols at b bits per cell, with N payload bits: seed the generator with `0x0B7A2B00 + 8 S + b + 0x10000 a` and shuffle the list 0 … N − 1 to get `perm`. The arrangement a is 0, except in Chase mode, where it is the transmission number modulo 4: a Chase repeat carries the same bits as the transmission before it, and this puts them on other cells, so that bits which sat under a narrow interfering signal once do not sit under it every time. Payload bit i goes to interleaved position `perm[i]`. Payload cell m (in ascending cell order) takes interleaved bits m b to m b + b − 1.
 
 ## 8. Coding
 
@@ -141,17 +141,17 @@ A level fixes the modulation and the code rate of a packet. Its k information bi
 
 | Level | Modulation | Code rate | Information bits | User bytes | Threshold (dB) |
 |---|---|---|---|---|---|
-| 0 | QPSK | 1/12 | 886 | 100 | −5.0 |
-| 1 | QPSK | 1/6 | 1779 | 212 | −3.0 |
+| 0 | QPSK | 1/12 | 886 | 100 | −6.0 |
+| 1 | QPSK | 1/6 | 1779 | 212 | −3.5 |
 | 2 | QPSK | 1/3 | 3564 | 435 | 0.0 |
-| 3 | QPSK | 1/2 | 5349 | 658 | 2.5 |
+| 3 | QPSK | 1/2 | 5349 | 658 | 2.0 |
 | 4 | QPSK | 2/3 | 7134 | 881 | 4.0 |
-| 5 | QPSK | 3/4 | 8026 | 993 | 6.0 |
-| 6 | QPSK | 5/6 | 8919 | 1104 | 6.5 |
-| 7 | 16-QAM | 1/2 | 10704 | 1328 | 8.5 |
+| 5 | QPSK | 3/4 | 8026 | 993 | 5.0 |
+| 6 | QPSK | 5/6 | 8919 | 1104 | 6.0 |
+| 7 | 16-QAM | 1/2 | 10704 | 1328 | 7.5 |
 | 8 | 16-QAM | 2/3 | 14274 | 1774 | 10.5 |
-| 9 | 16-QAM | 3/4 | 16059 | 1997 | 12.0 |
-| 10 | 16-QAM | 5/6 | 17844 | 2220 | 13.5 |
+| 9 | 16-QAM | 3/4 | 16059 | 1997 | 11.5 |
+| 10 | 16-QAM | 5/6 | 17844 | 2220 | 12.5 |
 
 The threshold is the SNR at which the reference implementation loses 10% of frames on a steady channel. It guides level selection and is not part of the signal.
 
@@ -280,7 +280,7 @@ Receiver:
 - Answer every transmission whose header verifies.
 - If the packet number is the one just delivered, answer "accepted" without decoding again. This covers a lost acknowledgement.
 - Start afresh, forgetting stored soft values, whenever the packet number or level changes.
-- Ask for the highest level whose threshold plus a margin is at or below the SNR measured on the transmission just received. The margin is the receiver's choice. The reference starts from +2 dB for discard, −2 dB for Chase and −3 dB for incremental redundancy. By default it adds to that only when a packet keeps failing: each transmission that fails as the third or later adds 1 dB, up to 10 dB, and each packet accepted within two transmissions takes 0.25 dB back off. As an option it steers the margin instead, between −8 and +12 dB, so that a set share of first transmissions fail: a failed first transmission adds 1 dB and a successful one removes p/(1−p) dB, with p = 0.15 for discard and Chase and 0.35 for incremental redundancy. For Chase, each failed repeat adds 1 dB as well. Results at the lowest level that fail, and at the highest that succeed, are not counted.
+- Ask for the highest level whose threshold plus a margin is at or below the SNR measured on the transmission just received. The margin is the receiver's choice. The reference starts from +2 dB for discard, −2 dB for Chase and −3 dB for incremental redundancy. By default it adds to that only when a packet keeps failing: each transmission that fails as the third or later adds 1 dB, up to 10 dB, and each packet accepted within two transmissions takes 0.25 dB back off. As an option it steers the margin instead, between −8 and +12 dB, so that a set share of first transmissions fail: a failed first transmission adds 1 dB and a successful one removes p/(1−p) dB, with p = 0.15 for discard and Chase and 0.35 for incremental redundancy. For Chase, each failed repeat adds 1 dB as well. Results at the lowest level that fail, and at the highest that succeed, are not counted. As a further option it keeps a margin for each level as well: 1 dB is added to a level when a transmission at it fails although the SNR measured on that transmission, plus what earlier transmissions of the packet contribute, is 1.5 dB or more above the level's threshold; 0.2 dB is taken back when one succeeds; and every level's margin fades by 0.02 dB per transmission received, so that a level is tried again. A level may then be passed over for a faster one. This is for interference in part of the band, which the lightly coded levels cannot stand and the heavily coded ones can.
 
 ## 14. Sessions and identification
 
@@ -371,7 +371,7 @@ These describe the reference receiver. Other designs are free to differ.
 
 - Chirp detection correlates the input with the complex chirp and divides by the input's energy. It declares a chirp above 0.04 and takes the strongest value in the next 6 ms as its start.
 - Each symbol's FFT starts 24 samples (3 ms) before the body, inside the cyclic prefix, and the resulting phase slope is removed. This tolerates a late timing estimate and a path that arrives earlier than the one detected.
-- The channel is estimated at the pilots, averaged over three symbols, and interpolated linearly across frequency. This limits usable delay spread to about 4 ms.
+- The channel is estimated at the pilots, averaged over three symbols, and fitted across frequency. The fit is the linear estimate with the least mean squared error for paths spread evenly over a range of delay, made for four ranges: 0.4, 1.2, 2.5 and 4.5 ms either side of the mean delay, which is removed first as a steady turn of phase from pilot to pilot. For each range every pilot is predicted from the other fifteen, and the range that predicts best over the whole transmission is used. Straight lines between pilots, which this replaced, cost 0.5 to 1 dB on a channel with little delay and failed the fast levels at any SNR once two paths were 2 ms apart.
 - Noise is measured two ways and the larger value is used: in bins 96 to 120 (3000 to 3750 Hz), above the signal, and from how far each pilot sits from its three-symbol average. The second sees interference inside the band, such as echoes longer than the cyclic prefix.
 - Both noise measurements are also taken for each symbol. A symbol whose own noise is more than 2.5 times the frame's usual value is treated as hit by a burst: its cells are weighed by its own noise, so they count for little in decoding and in what is stored for combining, and it is left out of the reported SNR.
 - Noise is also judged for each carrier. A pilot whose average distance from its three-symbol mean is more than twice the median pilot's is taken to sit under an interfering signal: it is left out of the channel estimate, which is interpolated across it. Each data carrier's cells are compared with the nearest constellation point, and a carrier more than twice the median is weighed by its own noise.
