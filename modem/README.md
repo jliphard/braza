@@ -175,5 +175,5 @@ With the receiver as it now stands, learning adds little in the simulated room a
 ## Limits
 
 - Nothing has been tried with a radio. Keying and device selection exist but have only met stand-ins.
-- Carrier frequency and sample rate are assumed exact.
+- Two radios tuned apart are allowed for in sessions, up to about 100 Hz, in simulation only. The two sound devices' sample rates are assumed to agree.
 - The code is a convolutional code. A turbo or LDPC code would shift every threshold down.

@@ -385,6 +385,7 @@ These describe the reference receiver. Other designs are free to differ.
 - An address in data transmissions. They carry none, so a station in a session acknowledges data from a third station on the same frequency. It cannot be drawn into a session by one, and the byte offsets keep a stranger's data out of its stream only by chance.
 - Refusing a call explicitly. A busy station stays silent.
 - Asking for the turn while the other station is sending.
-- Carrier frequency error and sample-rate error. The reference assumes both are zero.
+- Sample-rate error between the two sound devices. The reference assumes it is zero. Carrier frequency error is dealt with by the receiver alone (section 15) and needs nothing on the air.
+- Frequency error outside a session. A station sending without call signs has only acknowledgements to measure it on, and the reference does not try.
 - Transmit and receive filtering for a real radio's passband.
 - Bandwidths other than 1.9 kHz.

@@ -1,51 +1,39 @@
-# Roadmap
+# Open questions
 
-Two tracks, in order of how much they ask of the other station.
+Ratchet is a research project, so this is a list of things we don't know yet, roughly in the order we'd like to know them. If one interests you, open an issue and say so; several need nothing but a radio or a laptop.
 
-## Track A: receiver-side combining
+## Does it work on the air?
 
-No change to anything on the air. The receiver keeps the soft values of a failed frame and combines them with the resend. Where the receiver's acknowledgements steer the sender's speed, it can also ask for faster levels than the measured SNR supports.
+Everything so far is simulation, or sound across a room. The first on-air contact hasn't happened. [The tester's guide](docs/testing-on-air.md) says how to try. Things we expect to learn at once:
 
-Simulated gain: about 55% at Doppler spreads of 0.1 to 0.2 Hz with a retuned margin, and about 25% with the margin left alone.
+- Whether the modem copes with a real radio's filters, level control and switching time between transmit and receive. Stations answer each other 200 ms after a transmission ends, which some radios may find short.
+- Whether measuring and correcting the tuning difference between two radios works as it does in simulation, where it handles up to about 100 Hz.
+- Whether keying by a tone, or through Hamlib, is reliable across radios.
 
-Open questions, in the order they block progress:
+## Do the gains survive a real ionosphere?
 
-1. Is a resent frame bit-identical to the original? This can be answered by recording both transmissions off the air and comparing them.
-2. How fast can the receiver move the sender? The simulation lets the level jump freely. A real protocol limits how far one acknowledgement can move it, which will cost some of the gain.
-3. What does a sample-level receiver need to store per frame, and for how long?
+The headline figures come from a standard model of HF fading. A real path has more than one kind of trouble at once. Sending the same file in the three modes (`--mode ir`, `chase`, `discard`) over the same path, a few minutes apart, is the comparison this project exists to make. Recordings from such tests let us rerun the comparison offline on identical audio.
 
-## Track B: incremental redundancy
+## Why does the top speed need more signal in a real room than in simulation?
 
-A change to the protocol. On a failed frame the receiver asks for extra parity instead of a full resend.
+Through a loudspeaker and microphone the fastest level needed about 15 dB where the simulator says 12.5 dB, and results changed with the heating fan running. We think moving air shifts the acoustic path during a frame, as the ionosphere does to a radio path, but haven't measured it. A recording with the fan on would settle it.
 
-Simulated gain: a median of 47% across the grid and about 77% in the worst band of fading. This is an upper bound.
+## Can the receiver choose its speed better under interference?
 
-It needs:
+When part of the band is jammed, speeds stop failing in order: lightly protected ones fail where a heavily protected, denser one gets through. `--learn-levels` learns this from experience and helps by 2 to 29%, at a small cost when there is no interference. A rule that predicts it from the measured spectrum would be better.
 
-- One new acknowledgement meaning "send more parity", with a size (quarter, half or whole frame).
-- A rule both ends share for which parity bits go out in each increment.
-- A way for two stations to discover that both support it, falling back to today's behaviour when one doesn't.
+## Would a stronger code change the picture?
 
-Track B is only possible with the cooperation of a modem's author.
+The modem uses a 1970s convolutional code because it is simple. A modern code (LDPC or turbo) would raise every speed's efficiency, and the link-level model says it would raise the gain from incremental redundancy too. Nobody has tried it here.
 
-## Simulator
+## Smaller things
 
-Done: several channel realisations, ladder spacing, capacity gap, code rate (fixed and rising along the ladder), single-step level changes, and the ITU-R F.1487 channels. See the report.
+- Data frames carry no address, so a station in a session can be confused by a third station on the frequency.
+- A station can't interrupt the other while it is sending.
+- A message slightly too long for a short packet costs a full five-second frame.
+- Keying through a serial port's RTS or DTR line, which many simple interfaces use.
+- The sample-level modem gets about two-thirds of what the link-level model predicts, and the gap has never been broken down.
 
-A sample-level test modem exists in Python (`sim/modem.py`), and as two Rust programs that talk through a simulated channel (`modem/`). Both give about two-thirds of the link-level gains.
+## Not planned
 
-Done in the Rust modem: frame detection, tone-burst acknowledgements that can be lost, noise measurement, speed adaptation, Chase combining, incremental redundancy, a local data port, and sound-card audio through the default speaker and microphone.
-
-Still to do:
-
-- Device selection and transmit keying, then two computers, a virtual audio cable with the channel simulator, and two radios into dummy loads.
-- Tolerance for carrier-frequency and sample-rate error.
-- Station identification, connection setup, and data in both directions.
-- A turbo or LDPC code in place of the convolutional code.
-- Find where the shortfall against the link-level model comes from.
-- Impulse noise and interference in the channel simulator.
-
-## Before anything goes on the air
-
-- Tell the author of VARA what this project is.
-- Test only between stations whose operators have agreed to it.
+Ratchet isn't trying to become a supported product or to be adopted by mail gateways. Anyone building a modem for daily use is welcome to the findings and the code.

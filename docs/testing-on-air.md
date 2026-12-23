@@ -44,6 +44,8 @@ Transmit level matters more than anything else you can adjust. Turn the computer
 
 ## Run the test
 
+In the commands below, K7BBB stands for the listening station's call sign and W6AAA for the calling station's: put your own in their place. On Windows, type `ratchet-modem` without the `./`.
+
 The station that listens starts first, with its own call sign:
 
 ```
@@ -77,9 +79,11 @@ Each run makes a folder named `ratchet-test-`, the date and time, and your call 
 - `heard.wav`: what your receiver heard, as the modem got it. With this we can decode your session again with any version of the receiver, which is how faults get found.
 - `sent.bin` and `received.bin`: the test data.
 
-Zip the folder and attach it to a new issue at <https://github.com/jliphard/ratchet-hf/issues>, with your radio, your sound interface, the band, and roughly how far apart the stations are. Both stations' folders together are worth much more than one.
+Zip the folder and email it to **test.hf.ratchet@proton.me**, or attach it to a new issue at <https://github.com/jliphard/ratchet-hf/issues>, with your radio, your sound interface, the band, and roughly how far apart the stations are. Both stations' folders together are worth much more than one.
 
-The recording is of your receiver's audio, so it holds whatever else was on the frequency.
+The recording is of your receiver's audio, so it holds whatever else was on the frequency. We may publish recordings as test data unless you ask us not to.
+
+No partner to test with? Write to the same address with your location and the bands you can use, and we will try to pair you with someone.
 
 ## If nothing happens
 

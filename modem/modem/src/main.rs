@@ -578,9 +578,10 @@ fn conclude_test(dir: &str, caller: bool, st: &Station) {
     }
     say!("SENT: {} of {} bytes handed to the modem were sent{}", s.sent.min(own), own, if st.finished() { "; the session closed" } else { "; the session did not close" });
     say!("");
-    say!("Whatever happened, the result is useful. Please send the folder {dir}/ (zip it:");
-    say!("it holds this log and heard.wav, a recording of what your receiver heard) by");
-    say!("opening an issue at https://github.com/jliphard/ratchet-hf/issues");
+    say!("Whatever happened, the result is useful. Please zip the folder {dir}/");
+    say!("(it holds this log and heard.wav, a recording of what your receiver heard) and");
+    say!("send it to test.hf.ratchet@proton.me, or attach it to an issue at");
+    say!("https://github.com/jliphard/ratchet-hf/issues");
 }
 
 fn main() -> std::io::Result<()> {

@@ -10,7 +10,7 @@ An adaptive HF data link chooses its speed from feedback that is older than the 
 
 Keeping failed frames and combining them with the next transmission recovers most of that cost. In simulation, incremental redundancy raises throughput by a median of 47%, and by 77% at Doppler spreads of 0.1 to 0.2 Hz. Combining plain resends gains 28%, or 11% with no change to how speeds are chosen.
 
-These figures come from a link-level model of a generic adaptive link. They are an upper bound, not measurements of any modem. A first sample-level test modem of our own design shows the same pattern at about two-thirds the size: 51%, 38% and 18% at the ten points tested. The combining figures hold across the assumptions tested. The incremental-redundancy figure depends on the code rate: with a rate that rises along the speed ladder, as in real modems, its median is 55%.
+These figures come from a link-level model of a generic adaptive link. They are an upper bound, not measurements of any modem. A first sample-level test modem of our own design shows the same pattern at about two-thirds the size: 51%, 38% and 18% at the ten points tested. A complete modem, two programs exchanging audio through a simulated ionosphere, gives 25 to 58% for incremental redundancy against a baseline that adapts as fast as it can. The combining figures hold across the assumptions tested. The incremental-redundancy figure depends on the code rate: with a rate that rises along the speed ladder, as in real modems, its median is 55%.
 
 ## The ionosphere as a radio channel
 
@@ -359,14 +359,9 @@ The percentages are an upper bound, and the shape and ranking of the results are
 
 ## Next steps
 
-Two tracks follow, in order of how much they ask of the other station.
+The modem of the last sections has since gained sessions with call signs, data in both directions, a host interface, correction for two radios tuned apart, and a one-command test for use with a radio. The changelog records each step, and the smaller gains that better receivers left.
 
-1. Receiver-side combining needs no change on the air. The receiver keeps a failed frame's soft values, combines them with the resend, and asks for faster levels. It depends on resent frames being bit-identical, which can be checked by recording both off the air.
-2. Incremental redundancy changes the protocol. It needs a new acknowledgement meaning "send more parity", a shared rule for which parity bits go out, and a way for two stations to discover support. It is only possible with the cooperation of a modem's author.
-
-The modem next needs tolerance for tuning error, a stronger code, and a breakdown of why it falls short of the link-level model.
-
-Nothing has been tested on the air. Before that happens, the author of VARA should hear what the project is, and tests should run only between consenting stations.
+Nothing has been tested on the air. That is the next experiment: the same file sent in the three modes over the same real path, with both stations recording what they hear, so that the comparison can be run again offline. [testing-on-air.md](testing-on-air.md) describes how, and [the open questions](../ROADMAP.md) list what else is not known, among them what a stronger code would add and why the sample-level modem reaches only about two-thirds of the link-level figures.
 
 ## Sources
 
