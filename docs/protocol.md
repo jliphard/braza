@@ -24,7 +24,7 @@ The link is half duplex and stop-and-wait. One station sends data; the other ans
 2. The receiver decodes it and, 0.2 s after it ends, transmits an acknowledgement: a downward chirp, then eight tones.
 3. The sender, 0.2 s after the acknowledgement ends, transmits again: a new packet if the last was accepted, otherwise more of the same packet.
 
-Stations with call signs first open a session, and close it at the end, with control frames that carry both call signs (section 14).
+Stations with call signs first open a session, and close it at the end, with control frames that carry both call signs (section 14). Inside a session data flows both ways, one direction at a time (section 14.5).
 
 A packet is a block of user bytes protected by one codeword. A packet may take several transmissions. What a repeat contains depends on the mode (section 9).
 
@@ -183,7 +183,7 @@ Every transmission carries a 24-bit header:
 | 4 | Level, 0 to 10; 15 marks a control frame (section 14) |
 | 6 | Packet number, 0 to 63, increasing by 1 (mod 64) for each new packet |
 | 3 | Transmission number, 0 to 5 |
-| 1 | Last: set on the packet that ends the transfer |
+| 1 | Last: set on the packet that ends the transfer; in a session, "over" (section 14.5) |
 | 2 | Mode: 0 discard, 1 Chase, 2 incremental redundancy |
 | 8 | CRC-8 of the 16 bits above |
 
@@ -297,20 +297,53 @@ A control frame is as robust as the slowest data level, and every station can re
 - The caller sends Connect and listens for an answer whose chirp starts within 1.5 s of the end of its own frame. Hearing none, it calls again 0.2 s later. After 10 unanswered calls it stops.
 - A listening station answers a Connect whose `to` is its own call sign with Accept, 0.2 s after the frame ends, and is then in a session with the caller. It starts the byte stream at offset 0 and forgets any packet it was holding.
 - A station already in a session answers a Connect from the same station with Accept again, since its first answer was lost, and changes nothing else. It stays silent to a Connect from anyone else.
-- The caller, on an Accept addressed to it from the station it called, is in the session and sends its first data transmission 0.2 s after the Accept ends.
+- The caller, on an Accept addressed to it from the station it called, is in the session and has the first turn. It may transmit 0.2 s after the Accept ends.
 - A station that has a call sign and is not in a session sends no acknowledgement to data transmissions.
 
 ### 14.3 Closing a session
 
-- When its last packet has been accepted, the sender transmits Disconnect. The receiver answers with Disconnect and leaves the session. It answers a repeated Disconnect from the same station too, in case its answer was lost.
-- A sender that hears no answer repeats its Disconnect, three times in all, and then treats the session as closed.
+- A station closes the session when its host has no more to send and everything is delivered. It needs the turn to do so (section 14.5). It transmits Disconnect; the other answers with Disconnect and leaves the session, and answers a repeat too, in case its answer was lost. Anything the other station still had to send is dropped.
+- A station that hears no answer repeats its Disconnect, three times in all, and then treats the session as closed.
 - A station in a session that hears nothing valid from the other for 120 s sends Disconnect once, expects no answer, and leaves.
 
 ### 14.4 Identification and idle links
 
 - Connect, Accept, Disconnect and Id all carry the transmitting station's call sign in plain ASCII, so both stations identify when a session opens and when it closes.
-- The sender transmits Id whenever 9 minutes have passed since its last control frame. The receiver answers with Id. Both stations therefore identify at least every 10 minutes.
-- A sender that is in a session with nothing to send, and whose input is still open, transmits Id 30 s after its last transmission. The answer tells it the link is alive, and stops the receiver's 120 s timer running out.
+- The station that is sending transmits Id whenever 9 minutes have passed since its last control frame. The other answers with Id. Both stations therefore identify at least every 10 minutes.
+- On an idle link the offers of section 14.5 are Id frames, at most 30 s apart, so both stations keep identifying and each knows the link is alive.
+
+### 14.5 Data in both directions
+
+Inside a session either station may send. One of them at a time has the turn, and only that one starts transmissions; the other answers. The caller has the turn when the session opens.
+
+Each direction is its own byte stream, with its own offsets and packet numbers, both starting at zero.
+
+Passing the turn with data:
+
+- In a session the header's last bit means "over": the sender has nothing more to send for now. It is set on a packet that empties the sender's queue, except on the packet that ends its stream, after which the sender keeps the turn to close the session.
+- A station that accepts an "over" packet has the turn as soon as its acknowledgement has gone out, and may transmit 0.2 s later.
+- The sender has given up the turn when it hears that acknowledgement, or when, in its place or after it, it receives a packet from the other station whose checksum is good. That packet also tells it that its own packet was accepted. A header alone is not enough: the turn changes hands only on a packet that decodes.
+
+Offering the turn:
+
+- A station with the turn and nothing to send listens. After 1.5 s it sends an Id frame, which is also an offer of the turn. The other station answers with Id if it has nothing to send. If it has, it answers with its first data transmission in the place of the Id, and the turn is its own. If it wants to close, it answers with Disconnect.
+- Each offer that is not taken doubles the wait before the next, up to 30 s. Any data in either direction sets it back to 1.5 s. An idle session therefore falls quiet quickly but is never silent for more than 30 s.
+- An Id sent for identification during a long transfer is an offer too. The other station may take the turn then, and gives it back by saying "over".
+
+When things go wrong:
+
+- A station waiting for an acknowledgement also watches for the other station's frames. If it hears a repeat of a packet it has already accepted, its own acknowledgement was lost: it acknowledges again and then repeats its own transmission.
+- A station whose transmission draws no usable answer listens for a further 0.3 to 2.3 s, chosen at random, before repeating. Without this, two stations that each believe they have the turn repeat in step, each transmitting while the other does, and never hear each other.
+- A station that has the turn and hears something that looks like the other's data, but does not decode, waits 1.7 s after answering before it transmits.
+- A station without the turn that hears nothing for 40 to 60 s takes it. The station with the turn would have offered it within 30 s, so this much silence means both believe the other has it.
+- A station that decodes a packet whose offset is beyond the bytes it has received has lost data it can never get back, because the sender believes them delivered. It sends Disconnect and ends the session. The host is told; it is never handed a stream with a hole in it.
+
+Limits of this version:
+
+- A station cannot ask for the turn while the other is sending. It waits for "over" or for an offer.
+- Every data transmission's first part is a full five-second frame, so a message of a few bytes costs about 7 s with its answer.
+
+### 14.6 A note on the rules
 
 Whether identification in this form satisfies the rules is for the operator to establish with their own administration. The format is public and the call signs are in clear text, which is what such rules usually ask.
 
@@ -331,8 +364,9 @@ These describe the reference receiver. Other designs are free to differ.
 
 - An address in data transmissions. They carry none, so a station in a session acknowledges data from a third station on the same frequency. It cannot be drawn into a session by one, and the byte offsets keep a stranger's data out of its stream only by chance.
 - Refusing a call explicitly. A busy station stays silent.
-- Which station calls is fixed by how it was started: the caller is the sender.
-- Data in both directions within one session.
+- Asking for the turn while the other station is sending.
+- Short data transmissions for short messages.
+- A way to recover from a falsely acknowledged packet without ending the session.
 - Carrier frequency error and sample-rate error. The reference assumes both are zero.
 - Transmit and receive filtering for a real radio's passband.
 - Bandwidths other than 1.9 kHz.

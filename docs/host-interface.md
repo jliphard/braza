@@ -124,6 +124,8 @@ An incoming call looks the same from `Connected` on, with `incoming` set, after 
 
 ## What it depends on
 
-The modem today sends data one way per session, from the station that called. An interface in which either side may write needs the modems to pass the sending role back and forth, and that part of the protocol is the next piece of work. This interface will be built on top of it.
+The modems pass the sending role back and forth by themselves (protocol section 14.5), so either host may write at any time. That part exists and is tested. This interface is the next piece of work and will be built on top of it.
+
+One limit a host will notice today: every message costs at least one full frame, about 7 s with its answer, however short it is. Short frames for short messages are planned.
 
 Ratchet keeps its rule of no outside dependencies by encoding these few messages by hand. Hosts are expected to use generated code.

@@ -127,11 +127,11 @@ Call signs must already be in the form `frame::normalize_call` returns when give
 | `--mycall CALL` | both | This station's call sign. Turns on sessions (protocol section 14): the sender calls, the receiver answers only calls to this call sign, and both identify. | none |
 | `--call CALL` | send | With `--mycall`: the station to call. Required for a sender that has a call sign. | |
 | `--start-level N` | send | Level of the first packet, 0 to 10. | 2 |
-| `--send FILE` | send | File to send. | |
-| `--text STRING` | send | Text to send. | |
-| `--recv FILE` | recv | Where to write received bytes. | standard output |
+| `--send FILE` | send; either in a session | File to send. | |
+| `--text STRING` | send; either in a session | Text to send. | |
+| `--recv FILE` | recv; either in a session | Where to write received bytes. | standard output |
 | `--audio` | both | Use the default sound devices instead of the channel simulator (section 3). | off |
-| `--linger S` | recv | With `--audio`: seconds to keep answering after the final packet. | 8 |
+| `--linger S` | both | Receiver with `--audio`: seconds to keep answering after the final packet. Caller in a session: close once its own data is delivered and nothing has arrived for this long. | 8 |
 | `--data-port PORT` | both | Use the data port of section 4. | off |
 | `--max-seconds S` | both | Stop after this much audio. | no limit |
 | `--quiet` | both | Print only the summary. | off |
@@ -198,14 +198,14 @@ station.process(&heard, &mut to_transmit);
 | Call | Meaning |
 |---|---|
 | `process(rx, tx)` | Feed received samples; fills `tx`, of the same length, with samples to transmit. Any block length works. |
-| `push_data(bytes)` | Sender: queue bytes. |
-| `close_input()` | Sender: no more bytes will come. |
-| `take_data()` | Receiver: bytes delivered since the last call. |
+| `push_data(bytes)` | Queue bytes for the other station. Without call signs, the sender only; in a session, either station at any time. |
+| `close_input()` | No more bytes will come. In a session the station then closes the session once everything is delivered. |
+| `take_data()` | Bytes received since the last call, in order. |
 | `finished()` | Sender: all bytes acknowledged and, with call signs, the session closed or the call failed. Receiver: the final packet has arrived or, with call signs, the session is closed. |
 | `take_events()` | Session events since the last call: `Connected(call)`, `Disconnected(call, reason)`, `CallFailed(call)`. |
 | `connected()` | Whether a session is open. |
 | `take_log()` | Progress lines since the last call. |
-| `stats` | Counters: transmissions, packets, repeats, missed, bytes. |
+| `stats` | Counters: transmissions, packets, repeats, missed, bytes, and bytes `sent` and `received` separately. |
 
 The station keeps all its timing in samples processed. The caller only has to keep the two audio directions in step: `tx` from one call is transmitted while the `rx` for the next call is being heard.
 
@@ -219,7 +219,16 @@ cargo run --release -p ratchet-modem   -- --role recv --mycall K7BBB --recv out.
 cargo run --release -p ratchet-modem   -- --role send --mycall W6AAA --call K7BBB --send myfile.txt
 ```
 
-Without call signs, as in the examples below, the sender simply starts.
+Both stations may send in a session. Here each sends a file to the other, and the caller closes when its own has arrived and nothing more has come for a few seconds:
+
+```
+cargo run --release -p ratchet-modem -- --role recv --mycall K7BBB --send theirs.txt --recv got-from-w6.txt
+cargo run --release -p ratchet-modem -- --role send --mycall W6AAA --call K7BBB --send mine.txt --recv got-from-k7.txt
+```
+
+With `--data-port`, bytes written to the port are sent and bytes received are read from it, on either station.
+
+Without call signs, as in the examples below, the sender simply starts and data flows one way.
 
 Send a file through a fading channel and check it arrived:
 
@@ -258,5 +267,4 @@ echo "hello over HF" | nc 127.0.0.1 7400
 
 - Choosing the sound devices by name, so the modem can drive a radio's audio interface or a virtual audio cable.
 - Transmit keying (push-to-talk) for a radio.
-- Data in both directions on the data port.
 - A control port for status and settings while running.

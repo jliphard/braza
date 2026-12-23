@@ -409,7 +409,8 @@ impl Ofdm {
         let g = h[idx].norm_sqr().max(1e-12);
         (
             (h[idx].conj() * y[idx]).scale(1.0 / g),
-            g / (noise[cell / NDAT] * carrier[c]).max(1e-12),
+            // Capped at 40 dB: digital silence must not turn into unbounded confidence.
+            (g / (noise[cell / NDAT] * carrier[c]).max(1e-12)).min(1e4),
         )
     }
 

@@ -10,8 +10,12 @@ All notable changes to Ratchet are recorded here. The project was called Braza u
 - Station identification. The frames that open and close a session carry both call signs in plain text, and both stations identify at least every ten minutes.
 - An idle session is kept alive, and a station that hears nothing for two minutes says goodbye and leaves.
 - Control frames, the new frame type that carries all of this, are as robust as the slowest data level.
-- Without call signs nothing changes, on the air or in any figure.
-- Five tests: a session at 20, 6 and 0 dB; a call to another station going unanswered; a lost answer; a dead link; an idle session.
+- Data in both directions. Inside a session either station may send. One has the turn at a time: it passes with the last packet of a message, and a station with nothing to send offers it, at intervals that grow from 1.5 to 30 s. Either station may close the session.
+- Recovery when the handover goes wrong: a lost acknowledgement, two stations that each believe they have the turn, or neither. The turn changes hands only on a packet whose checksum is good.
+- A session ends, and says why, if a station finds a hole in the byte stream. It never hands its host one.
+- Digital silence, as from a muted sound device, is no longer read as a valid header.
+- Without call signs nothing changes, on the air or in any figure: the 84 cases of the regression grid are identical.
+- Fourteen tests of sessions and two-way data, among them 60 exchanges with each station deaf at a random moment. One-off runs of 900 such exchanges on steady and fading channels, with deaf spells of up to 20 s, lost no byte and stalled nowhere.
 
 ### Design drafts
 
@@ -20,7 +24,9 @@ All notable changes to Ratchet are recorded here. The project was called Braza u
 ### Known limits
 
 - Data transmissions carry no address, so a station in a session acknowledges data from a third station on the same frequency.
-- The caller is always the sender, and data still flows one way.
+- A station cannot ask for the turn while the other is sending.
+- Every message costs at least one full frame, about 7 s with its answer, however short. Twenty 200-byte messages back and forth take over two minutes on a perfect channel.
+- A falsely acknowledged packet ends the session; there is no repair yet.
 
 ## 0.4.0 (2026-12-22)
 

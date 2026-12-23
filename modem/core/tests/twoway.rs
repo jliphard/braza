@@ -1,0 +1,303 @@
+//! Data in both directions within one session.
+
+use ratchet_core::channel::Watterson;
+use ratchet_core::frame::Mode;
+use ratchet_core::link::{Calls, Config, Event, Policy, Role, Station};
+use ratchet_core::rng::Rng;
+use ratchet_core::BLOCK;
+
+fn station(role: Role, my: &str, to: &str) -> Station {
+    Station::new(Config {
+        role,
+        mode: Mode::Ir,
+        margin_db: -3.0,
+        start_level: 2,
+        policy: Policy::Fixed,
+        calls: Some(Calls { my: my.into(), to: to.into() }),
+    })
+}
+
+fn bytes(n: usize, seed: u64) -> Vec<u8> {
+    let mut r = Rng::new(seed);
+    (0..n).map(|_| r.next_u64() as u8).collect()
+}
+
+/// Two stations and what each has received, with a log of both.
+struct Pair {
+    a: Station,
+    b: Station,
+    to_a: Watterson,
+    to_b: Watterson,
+    tx_a: Vec<f32>,
+    tx_b: Vec<f32>,
+    got_a: Vec<u8>,
+    got_b: Vec<u8>,
+    ev_a: Vec<Event>,
+    ev_b: Vec<Event>,
+    log: Vec<String>,
+    /// Seconds during which A hears nothing, and likewise B.
+    deaf_a: Option<(f64, f64)>,
+    deaf_b: Option<(f64, f64)>,
+}
+
+impl Pair {
+    fn new(snr: f32, doppler: f32, seed: u64) -> Pair {
+        Pair {
+            a: station(Role::Send, "W6AAA", "K7BBB"),
+            b: station(Role::Recv, "K7BBB", ""),
+            to_a: Watterson::new(snr, doppler, 1.0, seed, 100 + seed),
+            to_b: Watterson::new(snr, doppler, 1.0, seed, 200 + seed),
+            tx_a: vec![0.0; BLOCK],
+            tx_b: vec![0.0; BLOCK],
+            got_a: vec![],
+            got_b: vec![],
+            ev_a: vec![],
+            ev_b: vec![],
+            log: vec![],
+            deaf_a: None,
+            deaf_b: None,
+        }
+    }
+    fn secs(&self) -> f64 {
+        self.a.seconds()
+    }
+    fn step(&mut self) {
+        let (mut rx_a, mut rx_b) = (vec![0f32; BLOCK], vec![0f32; BLOCK]);
+        self.to_a.process(&self.tx_b, &mut rx_a);
+        self.to_b.process(&self.tx_a, &mut rx_b);
+        let t = self.secs();
+        if self.deaf_a.is_some_and(|(x, y)| t >= x && t < y) {
+            rx_a.iter_mut().for_each(|v| *v = 0.0);
+        }
+        if self.deaf_b.is_some_and(|(x, y)| t >= x && t < y) {
+            rx_b.iter_mut().for_each(|v| *v = 0.0);
+        }
+        self.a.process(&rx_a, &mut self.tx_a);
+        self.b.process(&rx_b, &mut self.tx_b);
+        self.got_a.extend(self.a.take_data());
+        self.got_b.extend(self.b.take_data());
+        self.ev_a.extend(self.a.take_events());
+        self.ev_b.extend(self.b.take_events());
+        self.log.extend(self.a.take_log().into_iter().map(|l| format!("A {l}")));
+        self.log.extend(self.b.take_log().into_iter().map(|l| format!("B {l}")));
+    }
+    /// Steps until `done` holds; panics with the log if `limit` seconds pass first.
+    fn until(&mut self, limit: f64, what: &str, mut done: impl FnMut(&Pair) -> bool) {
+        while !done(self) {
+            assert!(self.secs() < limit, "{what}: not by {limit} s\n{}", self.log.join("\n"));
+            self.step();
+        }
+    }
+    fn run_for(&mut self, secs: f64) {
+        let end = self.secs() + secs;
+        while self.secs() < end {
+            self.step();
+        }
+    }
+    fn count(&self, word: &str) -> usize {
+        self.log.iter().filter(|l| l.contains(word)).count()
+    }
+}
+
+#[test]
+fn a_conversation_goes_back_and_forth() {
+    for (snr, doppler, limit) in [(20.0, 0.0, 120.0), (6.0, 0.5, 400.0), (0.0, 0.2, 900.0)] {
+        let (m1, m2, m3) = (bytes(3000, 1), bytes(2000, 2), bytes(1000, 3));
+        let mut p = Pair::new(snr, doppler, 7);
+        p.a.push_data(&m1);
+        p.until(limit, "first message", |p| p.got_b.len() == m1.len());
+        p.b.push_data(&m2);
+        p.until(limit, "the reply", |p| p.got_a.len() == m2.len());
+        p.a.push_data(&m3);
+        p.a.close_input();
+        p.until(limit, "the close", |p| p.a.finished() && p.b.finished());
+        let all: Vec<u8> = m1.iter().chain(&m3).copied().collect();
+        assert!(p.got_b == all && p.got_a == m2, "data differs at {snr} dB");
+        assert_eq!(p.ev_a, [Event::Connected("K7BBB".into()), Event::Disconnected("K7BBB".into(), "closed")]);
+        assert_eq!(
+            p.ev_b,
+            [Event::Connected("W6AAA".into()), Event::Disconnected("W6AAA".into(), "closed by the other station")]
+        );
+    }
+}
+
+#[test]
+fn the_called_station_can_speak_first() {
+    // As in a Winlink session: the caller connects and says nothing.
+    let hello = bytes(300, 4);
+    let mut p = Pair::new(20.0, 0.0, 7);
+    p.b.push_data(&hello);
+    p.until(15.0, "the greeting", |p| p.got_a.len() == hello.len());
+    assert!(p.got_a == hello);
+    assert!(p.secs() < 12.0, "the greeting took {} s", p.secs());
+}
+
+#[test]
+fn both_can_have_something_to_say_at_once() {
+    let (m1, m2) = (bytes(5000, 5), bytes(4000, 6));
+    let mut p = Pair::new(6.0, 0.5, 9);
+    p.a.push_data(&m1);
+    p.b.push_data(&m2);
+    p.until(400.0, "both messages", |p| p.got_b.len() == m1.len() && p.got_a.len() == m2.len());
+    assert!(p.got_b == m1 && p.got_a == m2);
+}
+
+#[test]
+fn many_short_exchanges_stay_quick() {
+    // Twenty messages of 200 bytes, alternating, on a good channel.
+    let mut p = Pair::new(20.0, 0.0, 7);
+    let (mut sent_a, mut sent_b) = (Vec::new(), Vec::new());
+    for i in 0..10 {
+        let (x, y) = (bytes(200, 10 + i), bytes(200, 30 + i));
+        p.a.push_data(&x);
+        sent_a.extend(&x);
+        let n = sent_a.len();
+        p.until(300.0, "A's message", |p| p.got_b.len() == n);
+        p.b.push_data(&y);
+        sent_b.extend(&y);
+        let n = sent_b.len();
+        p.until(300.0, "B's message", |p| p.got_a.len() == n);
+    }
+    assert!(p.got_b == sent_a && p.got_a == sent_b);
+    let per = (p.secs() - 3.0) / 20.0;
+    // Every message costs one full frame and its answer, about 7 s, however short it is.
+    assert!(per < 7.5, "{per:.1} s per message\n{}", p.log.join("\n"));
+}
+
+#[test]
+fn a_lost_answer_at_the_handover_does_no_harm() {
+    // A says "over"; B accepts and takes the turn, but A hears neither B's
+    // answer nor the start of B's reply. Try the deaf spell at several moments.
+    for from in [8.0, 9.0, 9.5, 10.0, 10.5, 11.0, 12.0, 14.0] {
+        for len in [1.0, 2.5, 6.0] {
+            let (m1, m2) = (bytes(400, 1), bytes(3000, 2));
+            let mut p = Pair::new(20.0, 0.0, 7);
+            p.deaf_a = Some((from, from + len));
+            p.a.push_data(&m1);
+            p.b.push_data(&m2);
+            p.until(120.0, &format!("deaf from {from} for {len}"), |p| {
+                p.got_b.len() == m1.len() && p.got_a.len() == m2.len()
+            });
+            assert!(p.got_b == m1 && p.got_a == m2, "deaf from {from} for {len}");
+        }
+    }
+    // The same with B deaf, around the moment the turn comes back to A.
+    for from in [3.0, 5.0, 8.0, 10.0, 12.0, 15.0, 18.0, 20.0] {
+        let (m1, m2, m3) = (bytes(400, 1), bytes(1500, 2), bytes(900, 3));
+        let mut p = Pair::new(20.0, 0.0, 7);
+        p.deaf_b = Some((from, from + 2.5));
+        p.a.push_data(&m1);
+        p.b.push_data(&m2);
+        let n = m2.len();
+        p.until(200.0, &format!("B deaf from {from}: reply"), |p| p.got_a.len() == n);
+        p.a.push_data(&m3);
+        let n = m1.len() + m3.len();
+        p.until(200.0, &format!("B deaf from {from}: third"), |p| p.got_b.len() == n);
+        let all: Vec<u8> = m1.iter().chain(&m3).copied().collect();
+        assert!(p.got_b == all && p.got_a == m2, "B deaf from {from}");
+    }
+}
+
+#[test]
+fn the_called_station_can_close() {
+    let m1 = bytes(800, 1);
+    let mut p = Pair::new(20.0, 0.0, 7);
+    p.a.push_data(&m1);
+    p.until(60.0, "the message", |p| p.got_b.len() == m1.len());
+    p.b.close_input();
+    let t = p.secs();
+    p.until(60.0, "the close", |p| p.a.finished() && p.b.finished());
+    assert!(p.secs() - t < 12.0, "closing took {} s", p.secs() - t);
+    assert_eq!(p.ev_b.last(), Some(&Event::Disconnected("W6AAA".into(), "closed")));
+    assert_eq!(p.ev_a.last(), Some(&Event::Disconnected("K7BBB".into(), "closed by the other station")));
+}
+
+#[test]
+fn an_idle_session_grows_quiet_but_stays_open() {
+    let m1 = bytes(500, 1);
+    let mut p = Pair::new(20.0, 0.0, 7);
+    p.a.push_data(&m1);
+    p.until(60.0, "the message", |p| p.got_b.len() == m1.len());
+    p.run_for(240.0);
+    assert!(p.a.connected() && p.b.connected(), "the idle session dropped\n{}", p.log.join("\n"));
+    // Offers at 1.5, 3, 6, 12, 24 s and then every 30 s: about a dozen in four minutes.
+    let offers = p.count("id    de");
+    assert!((8..=14).contains(&offers), "{offers} identification frames\n{}", p.log.join("\n"));
+    // And either station can still be heard at once.
+    let m2 = bytes(500, 2);
+    p.a.push_data(&m2);
+    let n = m1.len() + m2.len();
+    p.until(p.secs() + 45.0, "data after the idle spell", |p| p.got_b.len() == n);
+}
+
+#[test]
+fn fading_and_noise_do_not_corrupt_or_stall_a_long_exchange() {
+    for seed in [1, 2, 3] {
+        let mut p = Pair::new(3.0, 1.0, seed);
+        let (mut sent_a, mut sent_b) = (Vec::new(), Vec::new());
+        for i in 0..4 {
+            let (x, y) = (bytes(1500, 50 + i), bytes(700, 70 + i));
+            p.a.push_data(&x);
+            sent_a.extend(&x);
+            let n = sent_a.len();
+            p.until(1500.0, "A's message", |p| p.got_b.len() == n);
+            p.b.push_data(&y);
+            sent_b.extend(&y);
+            let n = sent_b.len();
+            p.until(1500.0, "B's message", |p| p.got_a.len() == n);
+        }
+        assert!(p.got_b == sent_a && p.got_a == sent_b, "seed {seed}");
+        assert!(p.a.connected() && p.b.connected());
+    }
+}
+
+#[test]
+fn a_long_transfer_identifies_at_least_every_ten_minutes() {
+    let m = bytes(30_000, 8);
+    let mut p = Pair::new(0.0, 0.2, 3);
+    p.a.push_data(&m);
+    p.a.close_input();
+    p.until(3000.0, "the transfer", |p| p.a.finished());
+    assert!(p.got_b == m);
+    assert!(p.secs() > 700.0, "too short to test: {} s", p.secs());
+    // Times at which A put its call sign on the air.
+    let times: Vec<f64> = p
+        .log
+        .iter()
+        .filter(|l| l.starts_with("A ") && (l.contains("call  ") || l.contains("id    de") || l.contains("bye   ")))
+        .map(|l| l[2..].trim_start().split('s').next().unwrap().parse().unwrap())
+        .collect();
+    assert!(times.len() >= 3, "{times:?}");
+    for w in times.windows(2) {
+        assert!(w[1] - w[0] < 600.0, "{} s without identifying: {times:?}", w[1] - w[0]);
+    }
+}
+
+#[test]
+fn random_deaf_spells_never_stall_or_corrupt() {
+    // Each station goes deaf for a few seconds at a random moment, over and
+    // over, during a three-part exchange. Whatever is lost, the exchange must
+    // finish, with every byte in place once.
+    let mut r = Rng::new(99);
+    let mut pick = |lo: f64, hi: f64| lo + (hi - lo) * ((r.next_u64() >> 11) as f64 / (1u64 << 53) as f64);
+    let mut worst: f64 = 0.0;
+    for trial in 0..60 {
+        let (m1, m2, m3) = (bytes(700, 1), bytes(2500, 2), bytes(900, 3));
+        let mut p = Pair::new(20.0, 0.0, 7);
+        let (fa, fb) = (pick(3.0, 45.0), pick(3.0, 45.0));
+        p.deaf_a = Some((fa, fa + pick(0.5, 7.0)));
+        p.deaf_b = Some((fb, fb + pick(0.5, 7.0)));
+        let what = format!("trial {trial}: A deaf {:?}, B deaf {:?}", p.deaf_a, p.deaf_b);
+        p.a.push_data(&m1);
+        p.b.push_data(&m2);
+        let n = m2.len();
+        p.until(400.0, &what, |p| p.got_a.len() == n);
+        p.a.push_data(&m3);
+        p.a.close_input();
+        p.until(400.0, &what, |p| p.a.finished() && p.b.finished());
+        let all: Vec<u8> = m1.iter().chain(&m3).copied().collect();
+        assert!(p.got_b == all && p.got_a == m2, "{what}");
+        worst = worst.max(p.secs());
+    }
+    assert!(worst < 200.0, "the slowest trial took {worst} s");
+}

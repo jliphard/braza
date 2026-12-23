@@ -45,7 +45,9 @@ fn usage() -> ! {
          --audio              use the default microphone and speaker instead\n\
          \x20                    (needs a build with --features soundcard)\n\
          --linger S           receiver with --audio: keep answering this long after\n\
-         \x20                    the last packet, in case the reply was lost (default 8)\n\
+         \x20                    the last packet, in case the reply was lost (default 8);\n\
+         \x20                    caller in a session: close when its data is delivered\n\
+         \x20                    and nothing has arrived for this long\n\
          --mode MODE          discard, chase or ir (default ir)\n\
          --mycall CALL        this station's call sign; turns on sessions: the sender\n\
          \x20                    calls, the receiver answers only calls to it, and both\n\
@@ -56,9 +58,10 @@ fn usage() -> ! {
          --learn-margin       receiver: start at the margin and adjust it from results;\n\
          \x20                    for channels where measured SNR misleads, such as a room\n\
          --start-level N      sender: level of the first packet, 0 to {} (default 2)\n\
-         --send FILE          sender: file to send\n\
-         --text STRING        sender: text to send\n\
-         --recv FILE          receiver: where to write what arrives (default: standard output)\n\
+         --send FILE          file to send (sender; either station in a session)\n\
+         --text STRING        text to send (likewise)\n\
+         --recv FILE          where to write what arrives (receiver; either station in a\n\
+         \x20                    session; default: standard output)\n\
          --data-port PORT     exchange data over a local TCP port instead (see docs/interface.md)\n\
          --max-seconds S      stop after this much audio (default: no limit)\n\
          --station N          which end of the channel simulator to be, 0 or 1\n\
@@ -270,21 +273,33 @@ fn main() -> std::io::Result<()> {
         Some(p) => Some(data_port(p)?),
         None => None,
     };
-    if a.role == Role::Send {
+    // In a session either station may send and receive. Without one, only the
+    // sender sends and only the receiver writes what arrives.
+    let session = a.mycall.is_some();
+    let mut to_send = 0u64;
+    if a.role == Role::Send || session {
         if let Some(path) = &a.send {
-            st.push_data(&std::fs::read(path)?);
+            let data = std::fs::read(path)?;
+            to_send += data.len() as u64;
+            st.push_data(&data);
         }
         if let Some(text) = &a.text {
+            to_send += text.len() as u64;
             st.push_data(text.as_bytes());
         }
-        if port.is_none() {
+        if port.is_none() && !session {
             st.close_input();
         }
     }
-    let mut sink: Box<dyn Write> = match (&a.recv, a.role) {
-        (Some(path), Role::Recv) => Box::new(std::fs::File::create(path)?),
+    let mut sink: Box<dyn Write> = match &a.recv {
+        Some(path) if a.role == Role::Recv || session => Box::new(std::fs::File::create(path)?),
         _ => Box::new(std::io::stdout()),
     };
+    // The station that called closes the session: once its own bytes are
+    // delivered and nothing has arrived for `--linger` seconds.
+    let mut quiet_since: Option<f64> = None;
+    let mut seen = 0u64;
+    let mut closed = false;
 
     let mut io = open_io(&a)?;
 
@@ -315,8 +330,8 @@ fn main() -> std::io::Result<()> {
         if let Some((events, _)) = &port {
             loop {
                 match events.try_recv() {
-                    Ok(Port::Data(d)) if a.role == Role::Send => st.push_data(&d),
-                    Ok(Port::Closed) if a.role == Role::Send => st.close_input(),
+                    Ok(Port::Data(d)) if a.role == Role::Send || session => st.push_data(&d),
+                    Ok(Port::Closed) if a.role == Role::Send || session => st.close_input(),
                     Ok(_) => {}
                     Err(TryRecvError::Empty) | Err(TryRecvError::Disconnected) => break,
                 }
@@ -345,10 +360,19 @@ fn main() -> std::io::Result<()> {
                 }
             }
         }
-        if (a.role == Role::Send && st.finished()) || st.seconds() > a.max_seconds {
+        if session && a.role == Role::Send && port.is_none() && !closed && st.connected() {
+            if st.stats.received != seen || st.stats.sent < to_send {
+                seen = st.stats.received;
+                quiet_since = None;
+            } else if st.seconds() - *quiet_since.get_or_insert(st.seconds()) > a.linger {
+                st.close_input();
+                closed = true;
+            }
+        }
+        if ((a.role == Role::Send || session) && st.finished()) || st.seconds() > a.max_seconds {
             break;
         }
-        if a.audio && a.role == Role::Recv && st.finished() {
+        if a.audio && a.role == Role::Recv && !session && st.finished() {
             // Nothing closes a sound card when the sender is done, so stop a
             // while after the final packet, having answered any repeats of it.
             let t = *finished_at.get_or_insert(st.seconds());
@@ -372,7 +396,8 @@ fn main() -> std::io::Result<()> {
     sink.flush()?;
     let s = &st.stats;
     eprintln!(
-        "{name}: {} bytes in {:.1} s = {:.0} bit/s; {} packets ({} needed a repeat), {} transmissions, {} missed{}",
+        "{name}: {}{} bytes in {:.1} s = {:.0} bit/s; {} packets ({} needed a repeat), {} transmissions, {} missed{}",
+        if session { format!("sent {}, received {}, in all ", s.sent, s.received) } else { String::new() },
         s.bytes,
         st.seconds(),
         s.bytes as f64 * 8.0 / st.seconds().max(1.0 / FS as f64),

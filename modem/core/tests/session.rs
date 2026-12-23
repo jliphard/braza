@@ -135,36 +135,3 @@ fn a_link_that_goes_dead_times_out_on_both_sides() {
     assert!(r.a_log.iter().any(|l| l.contains("bye ")), "the caller left without a goodbye");
     assert!(!r.got.is_empty());
 }
-
-#[test]
-fn an_idle_session_stays_open_and_identifies() {
-    // Data arrives, then nothing for two minutes, then the input closes.
-    let sent = data(1_500);
-    let mut a = station(Role::Send, "W6AAA", "K7BBB");
-    let mut b = station(Role::Recv, "K7BBB", "");
-    a.push_data(&sent);
-    let mut to_a = Watterson::new(20.0, 0.0, 1.0, 7, 100);
-    let mut to_b = Watterson::new(20.0, 0.0, 1.0, 7, 200);
-    let (mut tx_a, mut tx_b) = (vec![0f32; BLOCK], vec![0f32; BLOCK]);
-    let (mut rx_a, mut rx_b) = (vec![0f32; BLOCK], vec![0f32; BLOCK]);
-    let (mut got, mut log, mut events) = (Vec::new(), Vec::new(), Vec::new());
-    let mut closed = false;
-    while !a.finished() && a.seconds() < 400.0 {
-        if !closed && a.seconds() > 180.0 {
-            a.close_input();
-            closed = true;
-        }
-        to_a.process(&tx_b, &mut rx_a);
-        to_b.process(&tx_a, &mut rx_b);
-        a.process(&rx_a, &mut tx_a);
-        b.process(&rx_b, &mut tx_b);
-        got.extend(b.take_data());
-        log.extend(a.take_log());
-        events.extend(b.take_events());
-    }
-    assert!(got == sent);
-    let ids = log.iter().filter(|l| l.contains("id  ")).count();
-    assert!((4..=7).contains(&ids), "{ids} identifications in three idle minutes\n{}", log.join("\n"));
-    assert!(a.finished(), "the session never closed");
-    assert!(!events.iter().any(|e| matches!(e, Event::Disconnected(_, "link timed out"))), "{events:?}");
-}
