@@ -4,6 +4,8 @@ All notable changes to Ratchet are recorded here. The project was called Braza u
 
 ## Unreleased
 
+## 0.5.0 (2026-12-23)
+
 ### Receiver
 
 - The channel estimate is fitted across frequency by least squares, for a spread of path delay the receiver picks for each transmission, where it used to draw straight lines between pilots. Nothing on the air changes.
@@ -72,6 +74,9 @@ All notable changes to Ratchet are recorded here. The project was called Braza u
 
 ### Known limits
 
+- Nothing has been tried with a radio: keying, device selection and the whole modem have met only simulations, stand-ins and a loudspeaker.
+- Two radios some hertz apart in frequency are not allowed for.
+- The room measurements are from before the new channel estimate.
 - Data transmissions carry no address, so a station in a session acknowledges data from a third station on the same frequency.
 - A station cannot ask for the turn while the other is sending.
 - A message just too long for a short packet costs a full frame, about 7 s.
