@@ -8,10 +8,15 @@
 //! The link is half duplex and stop-and-wait. The sending station transmits a
 //! data frame and listens for an acknowledgement. The receiving station
 //! listens for a data frame, decodes it, and answers.
+//!
+//! When the stations are given call signs, a session is opened and closed
+//! with control frames: the sender calls, the receiver accepts, and at the
+//! end each tells the other it is leaving. Those frames carry both call
+//! signs in plain text, which is also how the stations identify themselves.
 
 use crate::ack::{self, ACK_LEN};
 use crate::fec::{encode, send_order, viterbi, TAIL};
-use crate::frame::{self, Header, Mode, LEVELS, MAX_TX};
+use crate::frame::{self, Frame, Header, Kind, Mode, CONTROL_INFO, LEVELS, MAX_TX};
 use crate::ofdm::{payload_bits, Ofdm, HDR_INFO, HDR_SYMS, SYM};
 use crate::sync::{chirp, Detector, CHIRP_LEN, DETECT};
 use crate::FS;
@@ -21,6 +26,16 @@ use std::collections::VecDeque;
 pub const GAP: u64 = 1600;
 /// How long the sender waits for an acknowledgement to begin (1.5 s).
 pub const ACK_TIMEOUT: u64 = 12_000;
+/// A calling station gives up after this many unanswered calls (about 30 s).
+pub const CALL_TRIES: u32 = 10;
+/// A station sends its goodbye at most this many times.
+pub const DISCONNECT_TRIES: u32 = 3;
+/// A connected station that hears nothing from the other for this long gives up (120 s).
+pub const LINK_TIMEOUT: u64 = 120 * FS as u64;
+/// A connected sender with nothing to send shows it is alive this often (30 s).
+pub const KEEPALIVE: u64 = 30 * FS as u64;
+/// A connected sender identifies at least this often (9 minutes).
+pub const ID_INTERVAL: u64 = 540 * FS as u64;
 /// After the first sample over threshold, the detector takes the strongest
 /// correlation within this many samples as the start of the chirp.
 const PEAK_SEARCH: u64 = 48;
@@ -67,6 +82,29 @@ pub struct Config {
     pub start_level: usize,
     /// Receiver only: how the margin is adjusted.
     pub policy: Policy,
+    /// Call signs. None: no session is set up, the sender simply starts, and
+    /// the receiver answers anything it hears (bench and simulation).
+    pub calls: Option<Calls>,
+}
+
+/// The call signs of a session, as `frame::normalize_call` returns them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Calls {
+    /// This station.
+    pub my: String,
+    /// Sender: the station to call. Receiver: unused.
+    pub to: String,
+}
+
+/// Something that happened to the session.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Event {
+    /// A session with this station is open.
+    Connected(String),
+    /// The session with this station is over, and why.
+    Disconnected(String, &'static str),
+    /// Nobody answered the call to this station.
+    CallFailed(String),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -101,6 +139,14 @@ struct RxPacket {
 }
 
 enum SendState {
+    /// Transmit a control frame at `at`.
+    Control { at: u64, kind: Kind, attempt: u32 },
+    /// A control frame is on the air until `end`.
+    ControlOut { end: u64, kind: Kind, attempt: u32 },
+    /// Listening for the answer to a control frame.
+    WaitReply { deadline: u64, kind: Kind, attempt: u32 },
+    /// An answer's preamble was found; its symbols begin at `start`.
+    Reply { start: u64, deadline: u64, kind: Kind, attempt: u32 },
     Idle { at: u64 },
     Sending { end: u64 },
     WaitAck { deadline: u64 },
@@ -147,6 +193,14 @@ pub struct Station {
     backoff_db: f32,
     out: Vec<u8>,
     ended: bool,
+    // Session.
+    connected: bool,
+    peer: String,
+    closing: Option<&'static str>,
+    last_heard: u64,
+    last_sent: u64,
+    last_id: u64,
+    events: Vec<Event>,
     log: Vec<String>,
     pub stats: Stats,
 }
@@ -155,6 +209,7 @@ impl Station {
     pub fn new(cfg: Config) -> Station {
         let level = cfg.start_level.min(LEVELS.len() - 1);
         let margin = cfg.margin_db;
+        let cfg_calls = cfg.calls.is_some();
         Station {
             margin,
             cfg,
@@ -168,7 +223,18 @@ impl Station {
             tx_start: 0,
             scan: 0,
             cand: None,
-            send: SendState::Idle { at: 0 },
+            send: if cfg_calls {
+                SendState::Control { at: 0, kind: Kind::Connect, attempt: 0 }
+            } else {
+                SendState::Idle { at: 0 }
+            },
+            connected: false,
+            peer: String::new(),
+            closing: None,
+            last_heard: 0,
+            last_sent: 0,
+            last_id: 0,
+            events: Vec::new(),
             queue: VecDeque::new(),
             eof: false,
             offset: 0,
@@ -202,13 +268,25 @@ impl Station {
         std::mem::take(&mut self.out)
     }
 
+    /// Session events since the last call.
+    pub fn take_events(&mut self) -> Vec<Event> {
+        std::mem::take(&mut self.events)
+    }
+
+    /// A session is open.
+    pub fn connected(&self) -> bool {
+        self.connected
+    }
+
     /// Lines describing what happened since the last call.
     pub fn take_log(&mut self) -> Vec<String> {
         std::mem::take(&mut self.log)
     }
 
-    /// Sender: every byte was delivered and acknowledged. Receiver: the final
-    /// packet arrived (the receiver keeps answering in case its reply was lost).
+    /// Sender: every byte was delivered and acknowledged, and with call signs
+    /// the session is closed (or the call failed). Receiver: the final packet
+    /// arrived, or with call signs the session is closed (the receiver keeps
+    /// answering in case its reply was lost).
     pub fn finished(&self) -> bool {
         match self.cfg.role {
             Role::Send => matches!(self.send, SendState::Done),
@@ -241,7 +319,9 @@ impl Station {
         // Forget audio nothing will look at again.
         if self.rx.len() > 20 * FS && self.scan > self.rx_base + (10 * FS) as u64 {
             let keep_from = match (&self.send, &self.recv) {
-                (SendState::AckTones { start }, _) => (*start).min(self.scan),
+                (SendState::AckTones { start }, _) | (SendState::Reply { start, .. }, _) => {
+                    (*start).min(self.scan)
+                }
                 (_, RecvState::Header { start }) | (_, RecvState::Payload { start, .. }) => {
                     (*start).min(self.scan)
                 }
@@ -292,13 +372,193 @@ impl Station {
         None
     }
 
+    // ----------------------------------------------------------- session
+
+    fn my_call(&self) -> String {
+        self.cfg.calls.as_ref().map(|c| c.my.clone()).unwrap_or_default()
+    }
+
+    /// The waveform of a control frame: preamble, header, and the call signs
+    /// spread over the same 31 symbols.
+    fn control_wave(&mut self, kind: Kind, to: &str, from: &str) -> Vec<f32> {
+        let code = encode(&frame::build_control(kind, to, from));
+        let order = send_order(CONTROL_INFO + TAIL);
+        let bits: Vec<u8> = (0..payload_bits(HDR_SYMS, 2))
+            .map(|i| code[order[i % order.len()] as usize])
+            .collect();
+        let mut wave = chirp(true);
+        wave.extend(self.ofdm.modulate(
+            &encode(&frame::control_header_bits(kind)),
+            &bits,
+            HDR_SYMS,
+            2,
+        ));
+        wave
+    }
+
+    /// Decodes the call signs of a control frame whose symbols begin at `start`.
+    fn read_control(&mut self, start: u64, kind: Kind) -> Option<(String, String)> {
+        let a = (start - self.rx_base) as usize;
+        let soft = self.ofdm.demodulate(&self.rx[a..a + HDR_SYMS * SYM], HDR_SYMS, 2);
+        let order = send_order(CONTROL_INFO + TAIL);
+        let mut sum = vec![0f32; order.len()];
+        for (i, v) in soft.payload.iter().enumerate() {
+            sum[order[i % order.len()] as usize] += v;
+        }
+        let bits = viterbi(&sum, CONTROL_INFO + TAIL);
+        frame::parse_control(&bits[..CONTROL_INFO], kind)
+    }
+
+    fn hang_up(&mut self, reason: &'static str) {
+        if self.connected {
+            self.connected = false;
+            self.events.push(Event::Disconnected(self.peer.clone(), reason));
+            self.note(format!("session with {} over: {}", self.peer, reason));
+        }
+    }
+
+    /// Sender: what follows a control frame, given the answer if there was one.
+    /// `at` is when the next transmission may start.
+    fn control_done(&mut self, kind: Kind, attempt: u32, reply: Option<(Kind, String, String)>, at: u64) {
+        let my = self.my_call();
+        let to = self.cfg.calls.as_ref().map(|c| c.to.clone()).unwrap_or_default();
+        let from_peer = |r: &Option<(Kind, String, String)>, k: Kind| {
+            matches!(r, Some((rk, _, rf)) if *rk == k && *rf == to)
+        };
+        match kind {
+            Kind::Connect | Kind::Accept => {
+                if matches!(&reply, Some((Kind::Accept, rt, rf)) if *rt == my && *rf == to) {
+                    self.connected = true;
+                    self.peer = to.clone();
+                    self.last_heard = self.now;
+                    self.events.push(Event::Connected(to.clone()));
+                    self.note(format!("connected to {to}"));
+                    self.send = SendState::Idle { at };
+                } else if attempt + 1 < CALL_TRIES {
+                    self.send = SendState::Control { at, kind: Kind::Connect, attempt: attempt + 1 };
+                } else {
+                    self.events.push(Event::CallFailed(to.clone()));
+                    self.note(format!("no answer from {to}"));
+                    self.send = SendState::Done;
+                }
+            }
+            Kind::Id => {
+                if from_peer(&reply, Kind::Id) {
+                    self.last_heard = self.now;
+                }
+                self.send = SendState::Idle { at };
+            }
+            Kind::Disconnect => {
+                if from_peer(&reply, Kind::Disconnect) || attempt + 1 >= DISCONNECT_TRIES {
+                    let reason = self.closing.unwrap_or("closed");
+                    self.hang_up(reason);
+                    self.send = SendState::Done;
+                } else {
+                    self.send = SendState::Control { at, kind, attempt: attempt + 1 };
+                }
+            }
+        }
+    }
+
     // ------------------------------------------------------------ sender
 
     fn step_send(&mut self) {
         loop {
             match self.send {
+                SendState::Control { at, kind, attempt } => {
+                    if self.now < at {
+                        return;
+                    }
+                    let (my, to) = {
+                        let c = self.cfg.calls.as_ref().unwrap();
+                        (c.my.clone(), c.to.clone())
+                    };
+                    let wave = self.control_wave(kind, if kind == Kind::Id { "" } else { &to }, &my);
+                    self.note(match kind {
+                        Kind::Connect => format!("call  {to} de {my} (attempt {})", attempt + 1),
+                        Kind::Disconnect => format!("bye   {to} de {my}"),
+                        _ => format!("id    de {my}"),
+                    });
+                    self.tx_start = self.now.max(at);
+                    let end = self.tx_start + wave.len() as u64;
+                    self.tx_wave = wave;
+                    self.last_sent = end;
+                    self.last_id = end;
+                    self.send = SendState::ControlOut { end, kind, attempt };
+                }
+                SendState::ControlOut { end, kind, attempt } => {
+                    if self.now < end {
+                        return;
+                    }
+                    self.scan = end;
+                    self.cand = None;
+                    self.send = SendState::WaitReply { deadline: end + ACK_TIMEOUT, kind, attempt };
+                }
+                SendState::WaitReply { deadline, kind, attempt } => {
+                    match self.find_chirp(true, deadline) {
+                        Some(c) => {
+                            self.send = SendState::Reply {
+                                start: c + CHIRP_LEN as u64,
+                                deadline,
+                                kind,
+                                attempt,
+                            }
+                        }
+                        None if self.scan > deadline && self.cand.is_none() => {
+                            let at = self.now + GAP;
+                            self.control_done(kind, attempt, None, at);
+                        }
+                        None => return,
+                    }
+                }
+                SendState::Reply { start, deadline, kind, attempt } => {
+                    let len = HDR_SYMS * SYM;
+                    if self.now < start + len as u64 {
+                        return;
+                    }
+                    let soft = self.ofdm.header(self.slice(start, len));
+                    let bits = viterbi(&soft, HDR_INFO + TAIL);
+                    let reply = match frame::parse_frame(&bits[..HDR_INFO]) {
+                        Some(Frame::Control(k)) => self.read_control(start, k).map(|(t, f)| (k, t, f)),
+                        _ => None,
+                    };
+                    match reply {
+                        Some(r) => {
+                            let at = start + len as u64 + GAP;
+                            self.scan = start + len as u64;
+                            self.control_done(kind, attempt, Some(r), at);
+                        }
+                        None => {
+                            // Not an answer: look again from just past this preamble.
+                            self.scan = start - CHIRP_LEN as u64 + RESCAN;
+                            self.cand = None;
+                            self.send = SendState::WaitReply { deadline, kind, attempt };
+                        }
+                    }
+                }
                 SendState::Idle { at } => {
-                    if self.now < at || !self.prepare() {
+                    if self.now < at {
+                        return;
+                    }
+                    if self.cfg.calls.is_some() {
+                        if self.closing.is_none() && self.now > self.last_heard + LINK_TIMEOUT {
+                            self.closing = Some("link timed out");
+                        }
+                        if let Some(reason) = self.closing {
+                            // After a timeout nobody is expected to answer: say goodbye once.
+                            let attempt = if reason == "closed" { 0 } else { DISCONNECT_TRIES - 1 };
+                            self.send = SendState::Control { at, kind: Kind::Disconnect, attempt };
+                            continue;
+                        }
+                        let idle = self.pkt.is_none() && self.queue.is_empty() && !self.eof;
+                        if self.now > self.last_id + ID_INTERVAL
+                            || (idle && self.now > self.last_sent + KEEPALIVE)
+                        {
+                            self.send = SendState::Control { at, kind: Kind::Id, attempt: 0 };
+                            continue;
+                        }
+                    }
+                    if !self.prepare() {
                         return;
                     }
                     let p = self.pkt.as_ref().unwrap();
@@ -333,6 +593,7 @@ impl Station {
                     self.tx_start = self.now.max(at);
                     let end = self.tx_start + wave.len() as u64;
                     self.tx_wave = wave;
+                    self.last_sent = end;
                     self.send = SendState::Sending { end };
                 }
                 SendState::Sending { end } => {
@@ -414,6 +675,9 @@ impl Station {
     fn answer(&mut self, msg: Option<u8>) {
         let accepted = msg.is_some_and(|m| m & 16 != 0);
         let asked = msg.map(|m| ((m & 15) as usize).min(LEVELS.len() - 1));
+        if msg.is_some() {
+            self.last_heard = self.now;
+        }
         let p = self.pkt.as_mut().unwrap();
         if accepted {
             self.stats.packets += 1;
@@ -424,7 +688,11 @@ impl Station {
             self.level = asked.unwrap();
             self.pkt = None;
             if last {
-                self.send = SendState::Done;
+                if self.cfg.calls.is_some() {
+                    self.closing = Some("closed"); // the session is closed from Idle
+                } else {
+                    self.send = SendState::Done;
+                }
             }
             return;
         }
@@ -465,7 +733,22 @@ impl Station {
                             start: c + CHIRP_LEN as u64,
                         }
                     }
-                    None => return,
+                    None => {
+                        if self.connected && self.now > self.last_heard + LINK_TIMEOUT {
+                            // Nothing for too long: say goodbye once and stop.
+                            let (peer, my) = (self.peer.clone(), self.my_call());
+                            self.tx_wave = self.control_wave(Kind::Disconnect, &peer, &my);
+                            self.tx_start = self.now;
+                            let until = self.now + self.tx_wave.len() as u64;
+                            self.hang_up("link timed out");
+                            self.ended = true;
+                            self.scan = until;
+                            self.cand = None;
+                            self.recv = RecvState::Answering { until };
+                            continue;
+                        }
+                        return;
+                    }
                 },
                 RecvState::Header { start } => {
                     let len = HDR_SYMS * SYM;
@@ -474,8 +757,31 @@ impl Station {
                     }
                     let soft = self.ofdm.header(self.slice(start, len));
                     let bits = viterbi(&soft, HDR_INFO + TAIL);
-                    match Header::from_bits(&bits[..HDR_INFO]) {
-                        Some(hdr) => self.recv = RecvState::Payload { start, hdr },
+                    match frame::parse_frame(&bits[..HDR_INFO]) {
+                        Some(Frame::Data(hdr)) => {
+                            if self.cfg.calls.is_some() && !self.connected {
+                                // Not ours to answer.
+                                self.note("data frame heard while not connected".into());
+                                self.scan = start + len as u64;
+                                self.recv = RecvState::Listen;
+                            } else {
+                                self.recv = RecvState::Payload { start, hdr };
+                            }
+                        }
+                        Some(Frame::Control(kind)) => {
+                            let heard = self.read_control(start, kind);
+                            let reply = self.control_heard(kind, heard);
+                            self.scan = start + len as u64;
+                            self.recv = RecvState::Listen;
+                            if let Some(wave) = reply {
+                                self.tx_wave = wave;
+                                self.tx_start = (start + len as u64 + GAP).max(self.now);
+                                let until = self.tx_start + self.tx_wave.len() as u64;
+                                self.scan = until;
+                                self.cand = None;
+                                self.recv = RecvState::Answering { until };
+                            }
+                        }
                         None => {
                             self.stats.missed += 1;
                             self.note("frame detected but header unreadable".into());
@@ -551,6 +857,50 @@ impl Station {
         }
     }
 
+    /// Receiver: acts on a control frame and returns the answer to transmit, if any.
+    fn control_heard(&mut self, kind: Kind, heard: Option<(String, String)>) -> Option<Vec<f32>> {
+        let Some((to, from)) = heard else {
+            self.note("control frame unreadable".into());
+            return None;
+        };
+        let my = self.my_call();
+        if self.cfg.calls.is_none() {
+            self.note(format!("heard {kind:?} from {from}"));
+            return None;
+        }
+        match kind {
+            Kind::Connect if to == my && (!self.connected || self.peer == from) => {
+                if !self.connected {
+                    // A new session: start the byte stream afresh.
+                    self.cur = None;
+                    self.delivered_pkt = None;
+                    self.expected = 0;
+                    self.ended = false;
+                    self.connected = true;
+                    self.peer = from.clone();
+                    self.events.push(Event::Connected(from.clone()));
+                    self.note(format!("connected to {from}"));
+                }
+                self.last_heard = self.now;
+                Some(self.control_wave(Kind::Accept, &from, &my))
+            }
+            Kind::Id if self.connected && from == self.peer => {
+                self.last_heard = self.now;
+                Some(self.control_wave(Kind::Id, "", &my))
+            }
+            // Also answered after the session is over, in case our goodbye was lost.
+            Kind::Disconnect if to == my && from == self.peer => {
+                self.hang_up("closed by the other station");
+                self.ended = true;
+                Some(self.control_wave(Kind::Disconnect, &from, &my))
+            }
+            _ => {
+                self.note(format!("heard {kind:?} from {from}{}", if to.is_empty() { String::new() } else { format!(" to {to}") }));
+                None
+            }
+        }
+    }
+
     /// Demodulates one transmission, adds it to what is already held for the
     /// packet, and tries to decode. Returns (accepted, SNR estimate).
     fn receive(&mut self, start: u64, hdr: Header, nsym: usize) -> (bool, f32, bool) {
@@ -558,6 +908,7 @@ impl Station {
         let bps = LEVELS[hdr.level].bps;
         let a = (start - self.rx_base) as usize;
         let soft = self.ofdm.demodulate(&self.rx[a..a + nsym * SYM], nsym, bps);
+        self.last_heard = self.now;
         if self.delivered_pkt == Some(hdr.pkt) {
             return (true, soft.snr_db, false); // our earlier acknowledgement was lost
         }
@@ -591,7 +942,7 @@ impl Station {
             self.stats.bytes += fresh.len() as u64;
             self.stats.packets += 1;
             self.stats.repeated += (hdr.txn > 0) as u64;
-            self.ended |= hdr.last;
+            self.ended |= hdr.last && self.cfg.calls.is_none();
         }
         self.delivered_pkt = Some(hdr.pkt);
         self.cur = None;

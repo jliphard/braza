@@ -24,6 +24,8 @@ The link is half duplex and stop-and-wait. One station sends data; the other ans
 2. The receiver decodes it and, 0.2 s after it ends, transmits an acknowledgement: a downward chirp, then eight tones.
 3. The sender, 0.2 s after the acknowledgement ends, transmits again: a new packet if the last was accepted, otherwise more of the same packet.
 
+Stations with call signs first open a session, and close it at the end, with control frames that carry both call signs (section 14).
+
 A packet is a block of user bytes protected by one codeword. A packet may take several transmissions. What a repeat contains depends on the mode (section 9).
 
 ## 3. Pseudo-random generator
@@ -178,7 +180,7 @@ Every transmission carries a 24-bit header:
 
 | Bits | Field |
 |---|---|
-| 4 | Level, 0 to 10 |
+| 4 | Level, 0 to 10; 15 marks a control frame (section 14) |
 | 6 | Packet number, 0 to 63, increasing by 1 (mod 64) for each new packet |
 | 3 | Transmission number, 0 to 5 |
 | 1 | Last: set on the packet that ends the transfer |
@@ -267,7 +269,52 @@ Receiver:
 - Start afresh, forgetting stored soft values, whenever the packet number or level changes.
 - Ask for the highest level whose threshold plus a margin is at or below the SNR measured on the transmission just received. The margin is the receiver's choice. The reference starts from +2 dB for discard, −2 dB for Chase and −3 dB for incremental redundancy. By default it adds to that only when a packet keeps failing: each transmission that fails as the third or later adds 1 dB, up to 10 dB, and each packet accepted within two transmissions takes 0.25 dB back off. As an option it steers the margin instead, between −8 and +12 dB, so that a set share of first transmissions fail: a failed first transmission adds 1 dB and a successful one removes p/(1−p) dB, with p = 0.15 for discard and Chase and 0.35 for incremental redundancy. For Chase, each failed repeat adds 1 dB as well. Results at the lowest level that fail, and at the highest that succeed, are not counted.
 
-## 14. Notes for receivers
+## 14. Sessions and identification
+
+Stations that have call signs open and close a session with control frames. A station without one, as on the bench, skips this section: the sender starts with data and the receiver answers whatever it hears.
+
+A call sign is 3 to 10 characters from A to Z, 0 to 9, `/` and `-`.
+
+### 14.1 Control frames
+
+A control frame is an upward chirp followed by exactly 31 symbols. Its header (section 10) has level 15, the kind in the packet-number field, and zero in the transmission, last and mode fields.
+
+| Kind | Name | `to` | Answered with |
+|---|---|---|---|
+| 1 | Connect | the station called | Accept |
+| 2 | Accept | the caller | nothing |
+| 3 | Disconnect | the other station | Disconnect |
+| 4 | Id | empty | Id |
+
+The 1125 cells of those symbols that do not carry the header carry 24 bytes: `to` (10 bytes) and `from` (10 bytes), each in upper-case ASCII padded on the right with spaces, then the CRC-32 of those 20 bytes, most significant byte first. The 24 bytes are whitened as a packet is (section 11), with the generator seeded `0x5C2A0000 + 128 + kind`. `from` is always the transmitting station.
+
+The 192 bits are encoded with the mother code (198 steps, 594 coded bits). The transmission is QPSK and carries 2250 coded bits: bit i is coded bit `order[i mod 594]`, with `order` the send order of section 8 for 594 bits, so each coded bit goes out three or four times. Interleaving and cell mapping are those of any 31-symbol QPSK transmission (sections 6 and 7).
+
+A control frame is as robust as the slowest data level, and every station can read it without knowing anything about the session. That is deliberate: these frames are how a station identifies itself.
+
+### 14.2 Opening a session
+
+- The caller sends Connect and listens for an answer whose chirp starts within 1.5 s of the end of its own frame. Hearing none, it calls again 0.2 s later. After 10 unanswered calls it stops.
+- A listening station answers a Connect whose `to` is its own call sign with Accept, 0.2 s after the frame ends, and is then in a session with the caller. It starts the byte stream at offset 0 and forgets any packet it was holding.
+- A station already in a session answers a Connect from the same station with Accept again, since its first answer was lost, and changes nothing else. It stays silent to a Connect from anyone else.
+- The caller, on an Accept addressed to it from the station it called, is in the session and sends its first data transmission 0.2 s after the Accept ends.
+- A station that has a call sign and is not in a session sends no acknowledgement to data transmissions.
+
+### 14.3 Closing a session
+
+- When its last packet has been accepted, the sender transmits Disconnect. The receiver answers with Disconnect and leaves the session. It answers a repeated Disconnect from the same station too, in case its answer was lost.
+- A sender that hears no answer repeats its Disconnect, three times in all, and then treats the session as closed.
+- A station in a session that hears nothing valid from the other for 120 s sends Disconnect once, expects no answer, and leaves.
+
+### 14.4 Identification and idle links
+
+- Connect, Accept, Disconnect and Id all carry the transmitting station's call sign in plain ASCII, so both stations identify when a session opens and when it closes.
+- The sender transmits Id whenever 9 minutes have passed since its last control frame. The receiver answers with Id. Both stations therefore identify at least every 10 minutes.
+- A sender that is in a session with nothing to send, and whose input is still open, transmits Id 30 s after its last transmission. The answer tells it the link is alive, and stops the receiver's 120 s timer running out.
+
+Whether identification in this form satisfies the rules is for the operator to establish with their own administration. The format is public and the call signs are in clear text, which is what such rules usually ask.
+
+## 15. Notes for receivers
 
 These describe the reference receiver. Other designs are free to differ.
 
@@ -280,10 +327,11 @@ These describe the reference receiver. Other designs are free to differ.
 - SNR is reported as the SNR that would give the same average capacity over all data cells, each at its own carrier's noise, divided by 1.574 to refer it to 3 kHz.
 - Acknowledgement tones are detected by energy alone. The message with the largest total energy over its eight tones wins if it has at least 1.5 times the energy of the runner-up.
 
-## 15. Not yet specified
+## 16. Not yet specified
 
-- Station identification. Amateur rules require it; this version has none.
-- Calling, connecting and disconnecting. The two stations must be started in their roles.
+- An address in data transmissions. They carry none, so a station in a session acknowledges data from a third station on the same frequency. It cannot be drawn into a session by one, and the byte offsets keep a stranger's data out of its stream only by chance.
+- Refusing a call explicitly. A busy station stays silent.
+- Which station calls is fixed by how it was started: the caller is the sender.
 - Data in both directions within one session.
 - Carrier frequency error and sample-rate error. The reference assumes both are zero.
 - Transmit and receive filtering for a real radio's passband.

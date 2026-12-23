@@ -7,8 +7,8 @@
 #[cfg(feature = "soundcard")]
 mod audio;
 
-use ratchet_core::frame::{Mode, LEVELS};
-use ratchet_core::link::{Policy, Config, Role, Station};
+use ratchet_core::frame::{normalize_call, Mode, LEVELS};
+use ratchet_core::link::{Calls, Config, Policy, Role, Station};
 use ratchet_core::{BLOCK, FS};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -25,6 +25,8 @@ struct Args {
     mode: Mode,
     margin: Option<f32>,
     learn_margin: bool,
+    mycall: Option<String>,
+    call: Option<String>,
     start_level: usize,
     send: Option<String>,
     text: Option<String>,
@@ -45,10 +47,14 @@ fn usage() -> ! {
          --linger S           receiver with --audio: keep answering this long after\n\
          \x20                    the last packet, in case the reply was lost (default 8)\n\
          --mode MODE          discard, chase or ir (default ir)\n\
+         --mycall CALL        this station's call sign; turns on sessions: the sender\n\
+         \x20                    calls, the receiver answers only calls to it, and both\n\
+         \x20                    identify (3 to 10 characters: letters, digits, / and -)\n\
+         --call CALL          sender, with --mycall: the station to call\n\
          --margin DB          receiver: safety margin when choosing the speed level\n\
+         \x20                    (default +2 for discard, -2 for chase, -3 for ir)\n\
          --learn-margin       receiver: start at the margin and adjust it from results;\n\
          \x20                    for channels where measured SNR misleads, such as a room\n\
-         \x20                    (default +2 for discard, -2 for chase, -3 for ir)\n\
          --start-level N      sender: level of the first packet, 0 to {} (default 2)\n\
          --send FILE          sender: file to send\n\
          --text STRING        sender: text to send\n\
@@ -72,6 +78,8 @@ fn parse() -> Args {
         mode: Mode::Ir,
         margin: None,
         learn_margin: false,
+        mycall: None,
+        call: None,
         start_level: 2,
         send: None,
         text: None,
@@ -98,6 +106,8 @@ fn parse() -> Args {
             "--linger" => a.linger = val().parse().unwrap_or_else(|_| usage()),
             "--mode" => a.mode = Mode::parse(&val()).unwrap_or_else(|| usage()),
             "--learn-margin" => a.learn_margin = true,
+            "--mycall" => a.mycall = Some(normalize_call(&val()).unwrap_or_else(|| usage())),
+            "--call" => a.call = Some(normalize_call(&val()).unwrap_or_else(|| usage())),
             "--margin" => a.margin = Some(val().parse().unwrap_or_else(|_| usage())),
             "--start-level" => a.start_level = val().parse().unwrap_or_else(|_| usage()),
             "--send" => a.send = Some(val()),
@@ -111,6 +121,10 @@ fn parse() -> Args {
         }
     }
     a.role = role.unwrap_or_else(|| usage());
+    // A sender needs both call signs or neither; a receiver never calls.
+    if a.call.is_some() != (a.mycall.is_some() && a.role == Role::Send) {
+        usage();
+    }
     if a.station == 255 {
         a.station = if a.role == Role::Send { 0 } else { 1 };
     }
@@ -245,6 +259,10 @@ fn main() -> std::io::Result<()> {
         margin_db: margin,
         start_level: a.start_level,
         policy: if a.learn_margin { Policy::Auto } else { Policy::Fixed },
+        calls: a.mycall.clone().map(|my| Calls {
+            my,
+            to: a.call.clone().unwrap_or_default(),
+        }),
     });
     let name = if a.role == Role::Send { "send" } else { "recv" };
 

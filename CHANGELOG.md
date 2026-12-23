@@ -2,6 +2,26 @@
 
 All notable changes to Ratchet are recorded here. The project was called Braza up to release 0.3.0, and entries from that time keep the names then in use. Versions below 1.0 make no promise of compatibility: the protocol and the interfaces will change.
 
+## Unreleased
+
+### Modem
+
+- Sessions. Stations given call signs (`--mycall`, and `--call` for the sender) open a session with a call and an answer, and close it with a goodbye from each. A listener answers only calls addressed to it.
+- Station identification. The frames that open and close a session carry both call signs in plain text, and both stations identify at least every ten minutes.
+- An idle session is kept alive, and a station that hears nothing for two minutes says goodbye and leaves.
+- Control frames, the new frame type that carries all of this, are as robust as the slowest data level.
+- Without call signs nothing changes, on the air or in any figure.
+- Five tests: a session at 20, 6 and 0 dB; a call to another station going unanswered; a lost answer; a dead link; an idle session.
+
+### Design drafts
+
+- A host interface, published for comment before it is built: `docs/host-interface.md` and `docs/host.proto`. One connection, Protocol Buffers messages, and a set of ordering rules that remove the races of two-socket modem interfaces.
+
+### Known limits
+
+- Data transmissions carry no address, so a station in a session acknowledges data from a third station on the same frequency.
+- The caller is always the sender, and data still flows one way.
+
 ## 0.4.0 (2026-12-22)
 
 The project is renamed Ratchet, and the receiver learns to cope with interference. Simulation and bench use only; not for use on the air.

@@ -73,7 +73,27 @@ Each modem prints the input level every five seconds, so silence in the log mean
 cargo test --release
 ```
 
-The tests include whole transfers between two stations through the fading channel, in every mode.
+The tests include whole transfers between two stations through the fading channel, in every mode, and sessions that open, close, time out and identify.
+
+## Sessions and call signs
+
+Give each station a call sign and they open and close a session as two radio stations would. The sender calls, the receiver answers only a call addressed to it, each says goodbye at the end, and both identify in plain text at the start, at the end and at least every ten minutes.
+
+```
+cargo run --release -p ratchet-channel -- --snr 6 --doppler 0.5 &
+cargo run --release -p ratchet-modem -- --role recv --mycall K7BBB --recv out.txt &
+cargo run --release -p ratchet-modem -- --role send --mycall W6AAA --call K7BBB --send ../README.md
+```
+
+```
+send:     0.02s  call  K7BBB de W6AAA (attempt 1)
+send:     3.04s  connected to K7BBB
+...
+send:    41.46s  bye   K7BBB de W6AAA
+send:    44.48s  session with K7BBB over: closed
+```
+
+Setting up and closing cost about 3 s each. Without call signs the modem behaves as before, which is what `run_link.sh` and every figure in this repository use. Section 14 of the protocol specification has the details.
 
 ## What it shows
 

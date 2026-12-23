@@ -128,7 +128,7 @@ impl Bursts {
 fn run(ch: Chan, mode: Mode, margin: f32, policy: Policy, seed: u64, secs: f64) -> (f64, f64) {
     let mut r = Rng::new(seed);
     let data: Vec<u8> = (0..(secs * 400.0) as usize).map(|_| r.next_u64() as u8).collect();
-    let cfg = |role| Config { role, mode, margin_db: margin, start_level: 2, policy };
+    let cfg = |role| Config { role, mode, margin_db: margin, start_level: 2, policy, calls: None };
     let mut a = Station::new(cfg(Role::Send));
     let mut b = Station::new(cfg(Role::Recv));
     a.push_data(&data);

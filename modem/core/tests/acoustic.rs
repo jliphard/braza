@@ -42,6 +42,7 @@ fn transfer(
         margin_db,
         start_level: 2,
         policy,
+        calls: None,
     });
     let mut b = Station::new(Config {
         role: Role::Recv,
@@ -49,6 +50,7 @@ fn transfer(
         margin_db,
         start_level: 2,
         policy,
+        calls: None,
     });
     a.push_data(&data);
     a.close_input();

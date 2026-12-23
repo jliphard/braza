@@ -12,7 +12,7 @@ use ratchet_core::{BLOCK, FS, TX_RMS};
 fn run(mode: Mode, margin: f32, burst: Option<(f64, f64, f32)>, log: bool) -> (f64, u64, u64) {
     let mut r = Rng::new(3);
     let data: Vec<u8> = (0..24_000).map(|_| r.next_u64() as u8).collect();
-    let cfg = |role| Config { role, mode, margin_db: margin, start_level: 2, policy: Policy::Fixed };
+    let cfg = |role| Config { role, mode, margin_db: margin, start_level: 2, policy: Policy::Fixed, calls: None };
     let mut a = Station::new(cfg(Role::Send));
     let mut b = Station::new(cfg(Role::Recv));
     a.push_data(&data);

@@ -24,6 +24,7 @@ fn transfer_with(
         margin_db,
         start_level: 2,
         policy,
+        calls: None,
     });
     let mut b = Station::new(Config {
         role: Role::Recv,
@@ -31,6 +32,7 @@ fn transfer_with(
         margin_db,
         start_level: 2,
         policy,
+        calls: None,
     });
     a.push_data(&data);
     a.close_input();
@@ -101,6 +103,7 @@ fn steady_transfer(mode: Mode, margin_db: f32, burst: Option<(f64, f64)>) -> f64
         margin_db,
         start_level: 2,
         policy: Policy::Fixed,
+        calls: None,
     };
     let (mut a, mut b) = (Station::new(cfg(Role::Send)), Station::new(cfg(Role::Recv)));
     a.push_data(&data);
@@ -161,6 +164,7 @@ fn own_reply_heard_late_does_not_hide_the_next_frame() {
             margin_db: -3.0,
             start_level: 2,
             policy: Policy::Fixed,
+            calls: None,
         };
         let (mut a, mut b) = (Station::new(cfg(Role::Send)), Station::new(cfg(Role::Recv)));
         a.push_data(&data);
@@ -204,6 +208,7 @@ fn a_strong_tone_in_the_band_costs_only_its_carriers() {
         margin_db: -3.0,
         start_level: 2,
         policy: Policy::Fixed,
+        calls: None,
     };
     let (mut a, mut b) = (Station::new(cfg(Role::Send)), Station::new(cfg(Role::Recv)));
     a.push_data(&data);

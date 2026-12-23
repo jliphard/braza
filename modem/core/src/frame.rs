@@ -152,6 +152,120 @@ impl Header {
     }
 }
 
+/// The level field of a header that announces a control frame.
+pub const CONTROL_LEVEL: usize = 15;
+/// Characters in a call sign field.
+pub const CALL_LEN: usize = 10;
+/// Information bits in a control frame: two call signs and a CRC-32.
+pub const CONTROL_INFO: usize = (2 * CALL_LEN + 4) * 8;
+
+/// What a control frame is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// "`to`, this is `from`: I have data for you."
+    Connect = 1,
+    /// The answer to Connect.
+    Accept = 2,
+    /// The session is over. Answered with the same.
+    Disconnect = 3,
+    /// Station identification, and a sign of life on an idle link. Answered with the same.
+    Id = 4,
+}
+
+impl Kind {
+    pub fn from_u8(v: u8) -> Option<Kind> {
+        match v {
+            1 => Some(Kind::Connect),
+            2 => Some(Kind::Accept),
+            3 => Some(Kind::Disconnect),
+            4 => Some(Kind::Id),
+            _ => None,
+        }
+    }
+}
+
+/// What a header announces.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Frame {
+    Data(Header),
+    Control(Kind),
+}
+
+/// The 24 header bits of a control frame: level 15, the kind in the packet
+/// field, the other fields zero, CRC-8.
+pub fn control_header_bits(kind: Kind) -> Vec<u8> {
+    let v: u32 = ((CONTROL_LEVEL as u32) << 12) | ((kind as u32) << 6);
+    let mut bits: Vec<u8> = (0..16).map(|i| ((v >> (15 - i)) & 1) as u8).collect();
+    let c = crc8_bits(&bits);
+    bits.extend((0..8).map(|i| (c >> (7 - i)) & 1));
+    bits
+}
+
+/// Reads 24 header bits as a data header or a control header.
+pub fn parse_frame(bits: &[u8]) -> Option<Frame> {
+    if bits.len() != HDR_INFO {
+        return None;
+    }
+    let c = bits[16..].iter().fold(0u8, |a, &b| (a << 1) | b);
+    if crc8_bits(&bits[..16]) != c {
+        return None;
+    }
+    let v = bits[..16].iter().fold(0u32, |a, &b| (a << 1) | b as u32);
+    if (v >> 12) as usize == CONTROL_LEVEL {
+        if v & 63 != 0 {
+            return None;
+        }
+        return Kind::from_u8(((v >> 6) & 63) as u8).map(Frame::Control);
+    }
+    Header::from_bits(bits).map(Frame::Data)
+}
+
+/// A call sign as this protocol carries it: 3 to 10 characters from A to Z,
+/// 0 to 9, `/` and `-`. Lower case is folded to upper.
+pub fn normalize_call(s: &str) -> Option<String> {
+    let c = s.trim().to_ascii_uppercase();
+    let ok = (3..=CALL_LEN).contains(&c.len())
+        && c.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'/' || b == b'-');
+    ok.then_some(c)
+}
+
+/// A control frame's information bits: `to` and `from`, each 10 bytes of
+/// ASCII padded with spaces, then a CRC-32, all whitened with a sequence that
+/// depends on the kind. `to` is empty in an Id frame.
+pub fn build_control(kind: Kind, to: &str, from: &str) -> Vec<u8> {
+    let mut buf = [b' '; 2 * CALL_LEN + 4];
+    buf[..to.len()].copy_from_slice(to.as_bytes());
+    buf[CALL_LEN..CALL_LEN + from.len()].copy_from_slice(from.as_bytes());
+    let c = crc32(&buf[..2 * CALL_LEN]);
+    buf[2 * CALL_LEN..].copy_from_slice(&c.to_be_bytes());
+    whiten(&mut buf, 128 + kind as u8);
+    let mut bits = Vec::with_capacity(CONTROL_INFO);
+    for b in &buf {
+        bits.extend((0..8).map(|i| (b >> (7 - i)) & 1));
+    }
+    bits
+}
+
+/// The inverse of `build_control`: (to, from), or None when the checksum
+/// fails or `from` is not a call sign.
+pub fn parse_control(bits: &[u8], kind: Kind) -> Option<(String, String)> {
+    let mut buf: Vec<u8> = bits[..CONTROL_INFO]
+        .chunks(8)
+        .map(|c| c.iter().fold(0u8, |a, &b| (a << 1) | b))
+        .collect();
+    whiten(&mut buf, 128 + kind as u8);
+    if crc32(&buf[..2 * CALL_LEN]) != u32::from_be_bytes(buf[2 * CALL_LEN..].try_into().ok()?) {
+        return None;
+    }
+    let field = |b: &[u8]| String::from_utf8_lossy(b).trim_end().to_string();
+    let (to, from) = (field(&buf[..CALL_LEN]), field(&buf[CALL_LEN..2 * CALL_LEN]));
+    let from = normalize_call(&from)?;
+    if !to.is_empty() && normalize_call(&to).as_deref() != Some(to.as_str()) {
+        return None;
+    }
+    Some((to, from))
+}
+
 fn whiten(bytes: &mut [u8], pkt: u8) {
     let mut r = Rng::new(0x5C2A_0000 + pkt as u64);
     for b in bytes.iter_mut() {
@@ -217,6 +331,30 @@ mod tests {
         assert_eq!(Header::from_bits(&bits), Some(h));
         bits[5] ^= 1;
         assert_eq!(Header::from_bits(&bits), None);
+    }
+    #[test]
+    fn control_frames_round_trip() {
+        for kind in [Kind::Connect, Kind::Accept, Kind::Disconnect, Kind::Id] {
+            let h = control_header_bits(kind);
+            assert_eq!(parse_frame(&h), Some(Frame::Control(kind)));
+            let to = if kind == Kind::Id { "" } else { "W6ABC-7" };
+            let mut bits = build_control(kind, to, "VE3/DL1XYZ");
+            assert_eq!(parse_control(&bits, kind), Some((to.to_string(), "VE3/DL1XYZ".to_string())));
+            bits[40] ^= 1;
+            assert_eq!(parse_control(&bits, kind), None);
+        }
+        // A data header still reads as data, and a control header is not a data header.
+        let d = Header { level: 3, pkt: 5, txn: 1, last: false, mode: Mode::Ir };
+        assert_eq!(parse_frame(&d.to_bits()), Some(Frame::Data(d)));
+        assert_eq!(Header::from_bits(&control_header_bits(Kind::Id)), None);
+    }
+    #[test]
+    fn call_signs_are_checked() {
+        assert_eq!(normalize_call(" w6abc "), Some("W6ABC".into()));
+        assert_eq!(normalize_call("VE3/W6ABC"), Some("VE3/W6ABC".into()));
+        for bad in ["", "AB", "W6ABC-LONGER", "W6 ABC", "W6ÄBC"] {
+            assert_eq!(normalize_call(bad), None, "{bad}");
+        }
     }
     #[test]
     fn packet_round_trip_at_every_level() {

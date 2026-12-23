@@ -1,0 +1,204 @@
+// Ratchet host interface, version 1. DRAFT: nothing here is implemented yet.
+//
+// One connection, one ordered stream of messages in each direction. The host
+// sends ToModem messages; the modem sends FromModem messages. Each message is
+// preceded by four bytes: 0xD7, 0x52, then its length as a 16-bit unsigned
+// integer, most significant byte first. See host-interface.md for the rules.
+
+syntax = "proto3";
+
+package ratchet.host.v1;
+
+// ---------------------------------------------------------------- to modem
+
+message ToModem {
+  // Chosen by the host, not zero. Every ToModem message is answered by
+  // exactly one Result carrying the same id.
+  uint32 id = 1;
+
+  oneof msg {
+    Hello hello = 2;
+    Configure configure = 3;
+    Listen listen = 4;
+    Connect connect = 5;
+    Data data = 6;
+    Disconnect disconnect = 7;
+    Abort abort = 8;
+    Identify identify = 9;
+  }
+}
+
+// Must be the first message. The modem answers with Welcome, then a Result.
+message Hello {
+  // Highest interface version the host speaks. This file is version 1.
+  uint32 version = 1;
+  // Name and version of the host program, for the modem's log.
+  string client = 2;
+}
+
+// Settings. May be sent again at any time outside a session; a field left
+// empty or zero keeps its current value.
+message Configure {
+  // This station's call sign: 3 to 10 characters from A-Z, 0-9, '/' and '-'.
+  string my_call = 1;
+  // Milliseconds between Transmit{on} and the first audio, to let the host
+  // key the transmitter. Default 50.
+  uint32 key_lead_ms = 2;
+  // Seconds without hearing the other station before a session is given up.
+  // Default 120.
+  uint32 link_timeout_s = 3;
+}
+
+// Answer incoming calls addressed to my_call, or stop answering them.
+message Listen {
+  bool enabled = 1;
+}
+
+// Call a station. Allowed only when no session is open and none is being set up.
+message Connect {
+  string to = 1;
+  // Calls to make before giving up; 0 means the modem's default (10).
+  uint32 tries = 2;
+}
+
+// Bytes for the other station. Allowed only while a session is open. The
+// modem accepts the whole payload or none of it (Result QUEUE_FULL).
+message Data {
+  bytes payload = 1;
+}
+
+// Close the session once everything accepted so far has been delivered.
+message Disconnect {}
+
+// Close the session now. Bytes not yet delivered are dropped and counted in
+// Disconnected.lost. Also cancels a call in progress.
+message Abort {}
+
+// Transmit an identification frame at the next opportunity.
+message Identify {}
+
+// -------------------------------------------------------------- from modem
+
+message FromModem {
+  oneof msg {
+    Welcome welcome = 1;
+    Result result = 2;
+    Status status = 3;
+    Connected connected = 4;
+    Data data = 5;
+    Progress progress = 6;
+    Disconnected disconnected = 7;
+    Transmit transmit = 8;
+    Link link = 9;
+    Heard heard = 10;
+  }
+}
+
+message Welcome {
+  // The version this connection will use: the lower of the host's and the modem's.
+  uint32 version = 1;
+  // Name and version of the modem.
+  string modem = 2;
+  // Largest Data payload the modem accepts, in bytes.
+  uint32 max_payload = 3;
+  // Bytes the modem will hold that are not yet delivered.
+  uint32 queue_limit = 4;
+}
+
+message Result {
+  // The id of the ToModem message this answers.
+  uint32 id = 1;
+  Error error = 2;
+  // A sentence for a log or an error dialog. Not for programs to parse.
+  string detail = 3;
+
+  enum Error {
+    OK = 0;
+    // Not possible in the modem's present state, e.g. Data with no session.
+    WRONG_STATE = 1;
+    // A field is missing or malformed, e.g. a call sign.
+    BAD_ARGUMENT = 2;
+    // The payload did not fit in the queue. Nothing was accepted; try again
+    // after the next Progress.
+    QUEUE_FULL = 3;
+    // The modem does not know this message or cannot do this.
+    UNSUPPORTED = 4;
+  }
+}
+
+// Sent after Welcome and whenever the state changes.
+message Status {
+  State state = 1;
+  // The other station, while calling, in a session, or closing.
+  string peer = 2;
+  bool listening = 3;
+
+  enum State {
+    IDLE = 0;
+    CALLING = 1;
+    CONNECTED = 2;
+    CLOSING = 3;
+  }
+}
+
+// A session is open. Sent once per session, before any of its Data.
+message Connected {
+  string peer = 1;
+  // True when the other station called us.
+  bool incoming = 2;
+}
+
+// How far the host's bytes have got in this session. Both counts start at
+// zero when the session opens and never decrease.
+message Progress {
+  // Bytes accepted from the host.
+  uint64 accepted = 1;
+  // Of those, bytes the other modem has acknowledged, in order.
+  uint64 delivered = 2;
+}
+
+// The session is over, or a call failed. Nothing further is sent about it.
+message Disconnected {
+  string peer = 1;
+  Reason reason = 2;
+  // Final counts for the session, in bytes.
+  uint64 delivered = 3;
+  // Accepted from the host but not acknowledged by the other modem.
+  uint64 lost = 4;
+  uint64 received = 5;
+
+  enum Reason {
+    // The host asked, and everything was delivered.
+    CLOSED_BY_HOST = 0;
+    CLOSED_BY_PEER = 1;
+    TIMED_OUT = 2;
+    // Nobody answered the call. No session was opened.
+    NO_ANSWER = 3;
+    ABORTED = 4;
+  }
+}
+
+// Key or unkey the transmitter. `on` arrives key_lead_ms before the first
+// audio; `off` arrives when the last audio has been handed to the sound device.
+message Transmit {
+  bool on = 1;
+}
+
+// Link quality, sent after each frame received while in a session.
+message Link {
+  // Signal-to-noise ratio of the last frame, in dB, in 3 kHz.
+  float snr_db = 1;
+  // Speed level of the last frame, 0 (slowest) to 10.
+  uint32 level = 2;
+  // Bytes per second delivered in each direction, averaged over the last minute.
+  float send_rate = 3;
+  float receive_rate = 4;
+}
+
+// A station identified itself on the frequency, in or out of a session.
+message Heard {
+  string from = 1;
+  // The station it addressed, if any.
+  string to = 2;
+  float snr_db = 3;
+}

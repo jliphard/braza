@@ -114,6 +114,8 @@ Without `--data-port`, a sending modem takes its data from `--send FILE` or `--t
 ratchet-modem --role send|recv [options]
 ```
 
+Call signs must already be in the form `frame::normalize_call` returns when given to the library; the command line does that for you.
+
 | Option | Applies to | Meaning | Default |
 |---|---|---|---|
 | `--role send\|recv` | both | Which end of the link this station is. Required. | |
@@ -122,6 +124,8 @@ ratchet-modem --role send|recv [options]
 | `--mode discard\|chase\|ir` | both | Sender: how repeats are sent. Receiver: only selects the default margin; it follows the mode in each frame header. | ir |
 | `--margin DB` | recv | Safety margin when choosing the next speed level. | +2, −2 or −3 by mode |
 | `--learn-margin` | recv | Start at the margin and adjust it from results (protocol section 13). Meant for channels where measured SNR misleads, such as a room. | off |
+| `--mycall CALL` | both | This station's call sign. Turns on sessions (protocol section 14): the sender calls, the receiver answers only calls to this call sign, and both identify. | none |
+| `--call CALL` | send | With `--mycall`: the station to call. Required for a sender that has a call sign. | |
 | `--start-level N` | send | Level of the first packet, 0 to 10. | 2 |
 | `--send FILE` | send | File to send. | |
 | `--text STRING` | send | Text to send. | |
@@ -176,11 +180,13 @@ Exit status is 0 on normal exit, 2 for a bad command line, and non-zero if a fil
 `ratchet-core` exposes the station as a library for programs that supply their own audio, such as a sound-card front end.
 
 ```rust
-use ratchet_core::link::{Config, Policy, Role, Station};
+use ratchet_core::link::{Calls, Config, Policy, Role, Station};
 use ratchet_core::frame::Mode;
 
 let mut station = Station::new(Config {
     role: Role::Send, mode: Mode::Ir, margin_db: -3.0, start_level: 2, policy: Policy::Fixed,
+    // None for no session; a receiver leaves `to` empty.
+    calls: Some(Calls { my: "W6AAA".into(), to: "K7BBB".into() }),
 });
 station.push_data(b"hello");
 station.close_input();
@@ -195,13 +201,25 @@ station.process(&heard, &mut to_transmit);
 | `push_data(bytes)` | Sender: queue bytes. |
 | `close_input()` | Sender: no more bytes will come. |
 | `take_data()` | Receiver: bytes delivered since the last call. |
-| `finished()` | Sender: all bytes acknowledged. Receiver: the final packet has arrived. |
+| `finished()` | Sender: all bytes acknowledged and, with call signs, the session closed or the call failed. Receiver: the final packet has arrived or, with call signs, the session is closed. |
+| `take_events()` | Session events since the last call: `Connected(call)`, `Disconnected(call, reason)`, `CallFailed(call)`. |
+| `connected()` | Whether a session is open. |
 | `take_log()` | Progress lines since the last call. |
 | `stats` | Counters: transmissions, packets, repeats, missed, bytes. |
 
 The station keeps all its timing in samples processed. The caller only has to keep the two audio directions in step: `tx` from one call is transmitted while the `rx` for the next call is being heard.
 
 ## 7. Examples
+
+A session between two stations with call signs:
+
+```
+cargo run --release -p ratchet-channel -- --snr 6 --doppler 0.5
+cargo run --release -p ratchet-modem   -- --role recv --mycall K7BBB --recv out.txt
+cargo run --release -p ratchet-modem   -- --role send --mycall W6AAA --call K7BBB --send myfile.txt
+```
+
+Without call signs, as in the examples below, the sender simply starts.
 
 Send a file through a fading channel and check it arrived:
 
@@ -235,6 +253,8 @@ echo "hello over HF" | nc 127.0.0.1 7400
 ```
 
 ## 8. Planned
+
+- A host interface for programs such as Winlink clients: one connection carrying typed messages, so that events and data cannot arrive out of order. The design is out for comment in [host-interface.md](host-interface.md), with its schema in [host.proto](host.proto). It will replace the data port of section 4.
 
 - Choosing the sound devices by name, so the modem can drive a radio's audio interface or a virtual audio cable.
 - Transmit keying (push-to-talk) for a radio.
