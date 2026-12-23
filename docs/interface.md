@@ -161,6 +161,8 @@ Call signs must already be in the form `frame::normalize_call` returns when give
 | `--learn-levels` | recv | Also learn a margin for each speed level from its own failures. Helps when part of the band is jammed. | off |
 | `--audio-in NAME`, `--audio-out NAME` | both | Sound devices by name (section 3). Either implies `--audio`. | the defaults |
 | `--list-audio` | | Print the sound devices and exit. | |
+| `--record FILE` | both | Write the audio this station hears to FILE: a WAV file, one channel of 32-bit floats at 8 kHz. A recording made through a microphone holds whatever else was audible. | off |
+| `--replay FILE` | both | Hear such a recording in place of a channel or a sound card. What the station transmits goes nowhere, so this suits a receiver: it decodes the recorded transfer again. | off |
 | `--rigctld HOST:PORT` | both | Key the transmitter through rigctld (section 3.1). | off |
 | `--ptt-lead-ms MS`, `--ptt-tail-ms MS` | both | Keying ahead of the audio and holding after it, up to 1000 each. | 100, 100 |
 | `--vox-tone MS` | both | Tone before each transmission for a VOX-keyed radio, up to 500. | off |

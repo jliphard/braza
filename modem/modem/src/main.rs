@@ -13,6 +13,7 @@ mod ptt;
 use ratchet_core::frame::{normalize_call, Mode, LEVELS};
 use ratchet_core::link::{Calls, Config, Policy, Role, Station};
 use ratchet_core::{BLOCK, FS};
+use std::fs::File;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
@@ -38,6 +39,8 @@ struct Args {
     recv: Option<String>,
     data_port: Option<u16>,
     host_port: Option<u16>,
+    record: Option<String>,
+    replay: Option<String>,
     audio_in: Option<String>,
     audio_out: Option<String>,
     rigctld: Option<String>,
@@ -63,6 +66,9 @@ fn usage() -> ! {
          --audio-in NAME      use the input device with NAME in its name (implies --audio)\n\
          --audio-out NAME     likewise for the output device\n\
          --list-audio         print the audio devices and exit\n\
+         --record FILE        write the audio this station hears to FILE, a WAV file\n\
+         --replay FILE        hear such a file in place of a channel or a sound card;\n\
+         \x20                    what this station transmits goes nowhere\n\
          --rigctld HOST:PORT  key the transmitter through Hamlib's rigctld\n\
          --ptt-lead-ms MS     key this long before the audio (default 100 with --rigctld)\n\
          --ptt-tail-ms MS     unkey this long after the audio (default 100)\n\
@@ -117,6 +123,8 @@ fn parse() -> Args {
         recv: None,
         data_port: None,
         host_port: None,
+        record: None,
+        replay: None,
         audio_in: None,
         audio_out: None,
         rigctld: None,
@@ -150,6 +158,8 @@ fn parse() -> Args {
                 a.audio_out = Some(val());
             }
             "--list-audio" => list_audio(),
+            "--record" => a.record = Some(val()),
+            "--replay" => a.replay = Some(val()),
             "--rigctld" => a.rigctld = Some(val()),
             "--ptt-lead-ms" => a.ptt_lead_ms = Some(val().parse().ok().filter(|v| *v <= 1000).unwrap_or_else(|| usage())),
             "--ptt-tail-ms" => a.ptt_tail_ms = val().parse().ok().filter(|v| *v <= 1000).unwrap_or_else(|| usage()),
@@ -262,6 +272,8 @@ fn open_ptt(a: &Args, st: &mut Station) -> std::io::Result<Option<ptt::Ptt>> {
 /// Where the audio comes from and goes to.
 enum Io {
     Simulator(TcpStream, Vec<u8>),
+    /// A recording made with --record, heard again.
+    Replay(std::io::BufReader<File>),
     #[cfg(feature = "soundcard")]
     Card(audio::Audio),
 }
@@ -276,6 +288,16 @@ impl Io {
                 }
                 for (v, b) in rx.iter_mut().zip(bytes.chunks_exact(4)) {
                     *v = f32::from_le_bytes(b.try_into().unwrap());
+                }
+                true
+            }
+            Io::Replay(file) => {
+                let mut bytes = [0u8; 4];
+                for v in rx.iter_mut() {
+                    if file.read_exact(&mut bytes).is_err() {
+                        return false;
+                    }
+                    *v = f32::from_le_bytes(bytes);
                 }
                 true
             }
@@ -296,6 +318,7 @@ impl Io {
                 }
                 sock.write_all(bytes).is_ok()
             }
+            Io::Replay(_) => true,
             #[cfg(feature = "soundcard")]
             Io::Card(a) => {
                 a.write(tx);
@@ -305,7 +328,71 @@ impl Io {
     }
 }
 
+/// Writes what a station hears as a WAV file: one channel of 32-bit floats
+/// at the modem's 8 kHz. The sizes in its header are filled in at the end;
+/// a file cut short still holds every sample written.
+struct Recorder {
+    file: std::io::BufWriter<File>,
+    samples: u32,
+}
+
+const WAV_HEADER: usize = 44;
+
+impl Recorder {
+    fn create(path: &str) -> std::io::Result<Recorder> {
+        let mut file = std::io::BufWriter::new(File::create(path)?);
+        file.write_all(&Self::header(0))?;
+        Ok(Recorder { file, samples: 0 })
+    }
+
+    fn header(samples: u32) -> [u8; WAV_HEADER] {
+        let data = samples * 4;
+        let mut h = [0u8; WAV_HEADER];
+        h[0..4].copy_from_slice(b"RIFF");
+        h[4..8].copy_from_slice(&(36 + data).to_le_bytes());
+        h[8..16].copy_from_slice(b"WAVEfmt ");
+        h[16..20].copy_from_slice(&16u32.to_le_bytes());
+        h[20..22].copy_from_slice(&3u16.to_le_bytes()); // IEEE float
+        h[22..24].copy_from_slice(&1u16.to_le_bytes()); // one channel
+        h[24..28].copy_from_slice(&(FS as u32).to_le_bytes());
+        h[28..32].copy_from_slice(&(FS as u32 * 4).to_le_bytes());
+        h[32..34].copy_from_slice(&4u16.to_le_bytes());
+        h[34..36].copy_from_slice(&32u16.to_le_bytes());
+        h[36..40].copy_from_slice(b"data");
+        h[40..44].copy_from_slice(&data.to_le_bytes());
+        h
+    }
+
+    fn write(&mut self, rx: &[f32]) {
+        for v in rx {
+            let _ = self.file.write_all(&v.to_le_bytes());
+        }
+        self.samples += rx.len() as u32;
+    }
+}
+
+impl Drop for Recorder {
+    fn drop(&mut self) {
+        use std::io::{Seek, SeekFrom};
+        let _ = self.file.flush();
+        let header = Self::header(self.samples);
+        let f = self.file.get_mut();
+        if f.seek(SeekFrom::Start(0)).is_ok() {
+            let _ = f.write_all(&header);
+        }
+    }
+}
+
 fn open_io(a: &Args) -> std::io::Result<Io> {
+    if let Some(path) = &a.replay {
+        let mut file = std::io::BufReader::new(File::open(path)?);
+        let mut header = [0u8; WAV_HEADER];
+        file.read_exact(&mut header)?;
+        if &header[0..4] != b"RIFF" || u16::from_le_bytes([header[20], header[21]]) != 3 || u32::from_le_bytes(header[24..28].try_into().unwrap()) != FS as u32 {
+            return Err(std::io::Error::other(format!("{path} is not a recording made with --record")));
+        }
+        return Ok(Io::Replay(file));
+    }
     if a.audio {
         #[cfg(feature = "soundcard")]
         {
@@ -458,6 +545,10 @@ fn main() -> std::io::Result<()> {
 
     let mut ptt = open_ptt(&a, &mut st)?;
     let mut io = open_io(&a)?;
+    let mut recorder = match &a.record {
+        Some(path) => Some(Recorder::create(path)?),
+        None => None,
+    };
 
     let mut rx = vec![0f32; BLOCK];
     let mut tx = vec![0f32; BLOCK];
@@ -467,6 +558,9 @@ fn main() -> std::io::Result<()> {
     loop {
         if STOP.load(Ordering::SeqCst) || !io.read(&mut rx) {
             break; // interrupted, or the audio stream ended
+        }
+        if let Some(r) = &mut recorder {
+            r.write(&rx);
         }
         if a.audio && !a.quiet {
             // With real audio, say now and then how loud the input is: silence

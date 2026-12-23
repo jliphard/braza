@@ -4,6 +4,13 @@ All notable changes to Ratchet are recorded here. The project was called Braza u
 
 ## Unreleased
 
+### The room, after 0.5.0
+
+- One run through a laptop's loudspeaker and microphone had the receiver of 0.5.0 slower than the one before it (1,521 against 1,814 bit/s, minutes apart, both losing most first transmissions at the top level). The next run of the same code went through without a single repeat, at 2,309 bit/s. The room varies from run to run by more than the receivers differ.
+- That clean run was recorded and decoded again with noise added, by both receivers, on identical audio: the new one decoded 71 of 144 top-level frames across four noise levels and the earlier one 63. On this evidence the new receiver is no worse in a real room, and the slow run is not explained.
+- The recording shows why the room is touchy. The microphone's own noise is 37 dB below the signal, yet the receiver reports 20 dB: what limits the link is distortion and reverberation, not noise. The top level needed about 15 dB there, against 12.5 dB on a clean simulated channel, which leaves little to spare.
+- `--record` writes what a station hears to a WAV file and `--replay` decodes it again, so that a transfer over a real path can be studied afterwards. `run_acoustic.sh` takes `--record` for its receiver. Recordings are kept out of the repository by `.gitignore`: one made through a microphone holds whatever else was audible.
+
 ## 0.5.0 (2026-12-23)
 
 ### Receiver
