@@ -1,0 +1,31 @@
+name: Something is wrong
+description: The modem crashed, printed nonsense, or did something the documents say it should not.
+title: "Bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For a result from an on-air test, a post under "Test results" in Discussions is the better place. This form is for faults in the program or mistakes in the documents.
+  - type: input
+    id: version
+    attributes:
+      label: Version and system
+      description: The first line a test prints says both, or give the name of the zip you downloaded.
+      placeholder: ratchet-modem 0.5.1 on macos aarch64
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: The command you ran
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: saw
+    attributes:
+      label: What you saw, and what you expected
+      description: Paste the output. If there is a test folder, zip it and drag it in.
+    validations:
+      required: true

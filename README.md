@@ -8,10 +8,10 @@ It works in simulation and through a laptop's loudspeaker and microphone. **It h
 
 ## Help test it on the air
 
-If you have an SSB transceiver, a sound interface and a friend with the same, you can run the first on-air tests. Nothing needs installing:
+If you have an SSB transceiver and a sound interface, you can run the first on-air tests. You need a second station, and you don't need to know one: the [test partners board](https://github.com/jliphard/ratchet-hf/discussions/categories/test-partners) is where testers find each other. Say where you are and when you can be on the air, or answer someone who has. Nothing needs installing:
 
 1. Download the zip for your computer from the [latest release](https://github.com/jliphard/ratchet-hf/releases/latest): Windows, Linux, or Mac.
-2. Agree a time and frequency with the other station.
+2. Agree a time and frequency with the other station, your own or one from the [board](https://github.com/jliphard/ratchet-hf/discussions/categories/test-partners).
 3. Run one command each. At the station that listens:
 
    ```
@@ -28,7 +28,7 @@ On Windows, type `ratchet-modem` without the `./`. A known file goes each way an
 
 Each run leaves a folder with a log of every frame and a recording of what your receiver heard. Zip that folder, email it to **test.hf.ratchet@proton.me**, and you have contributed real data, **whether the test worked or not**. A recording of a failure is the most useful thing we could receive, because we can replay it through the receiver until we understand what went wrong.
 
-[**The tester's guide**](docs/testing-on-air.md) has the details: finding your sound device, keying the radio, setting levels, and what to check if nothing happens. Looking for a station to test with, or have a question first? Write to the same address, or [open an issue](https://github.com/jliphard/ratchet-hf/issues).
+[**The tester's guide**](docs/testing-on-air.md) has the details: finding your sound device, keying the radio, setting levels, and what to check if nothing happens. Prefer to report in public? Post under [test results](https://github.com/jliphard/ratchet-hf/discussions/categories/test-results), where others can see what has been tried. Found a fault in the program? [Open an issue](https://github.com/jliphard/ratchet-hf/issues).
 
 ## Try it without a radio
 

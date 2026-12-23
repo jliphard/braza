@@ -4,6 +4,10 @@ Ratchet is an experimental HF data modem. Nobody had tried it with a radio when 
 
 You need two stations, each with an SSB transceiver, a computer, and a sound interface between them. Agree a time and a frequency with the other operator first.
 
+## Find a partner
+
+You don't need to know another tester. The [test partners board](https://github.com/jliphard/ratchet-hf/discussions/categories/test-partners) is where people who want to try Ratchet find each other: post your region, your bands and when you can be on the air, or answer a post from someone within reach, and arrange the contact between yourselves. Nobody runs the board; it works if people use it. Posting needs a free GitHub account.
+
 ## Before you transmit
 
 - Stay at the radio. This is attended operation: both operators should be present throughout.
@@ -79,11 +83,9 @@ Each run makes a folder named `ratchet-test-`, the date and time, and your call 
 - `heard.wav`: what your receiver heard, as the modem got it. With this we can decode your session again with any version of the receiver, which is how faults get found.
 - `sent.bin` and `received.bin`: the test data.
 
-Zip the folder and email it to **test.hf.ratchet@proton.me**, or attach it to a new issue at <https://github.com/jliphard/ratchet-hf/issues>, with your radio, your sound interface, the band, and roughly how far apart the stations are. Both stations' folders together are worth much more than one.
+Zip the folder and email it to **test.hf.ratchet@proton.me**, or post it under [test results](https://github.com/jliphard/ratchet-hf/discussions/categories/test-results) where other testers can see it, with your radio, your sound interface, the band, and roughly how far apart the stations are. Both stations' folders together are worth much more than one.
 
 The recording is of your receiver's audio, so it holds whatever else was on the frequency. We may publish recordings as test data unless you ask us not to.
-
-No partner to test with? Write to the same address with your location and the bands you can use, and we will try to pair you with someone.
 
 ## If nothing happens
 

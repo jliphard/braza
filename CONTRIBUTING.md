@@ -4,9 +4,11 @@ Ratchet is a research project and help is welcome, most of all from people with 
 
 ## Test results
 
-The most useful contribution is a test, on the air or in a room. [docs/testing-on-air.md](docs/testing-on-air.md) says how. Each run of `ratchet-modem --test` leaves a folder with a log and a recording; zip it and email it to test.hf.ratchet@proton.me, or attach it to an issue, with your radio, sound interface, band, and roughly how far apart the stations were. Failures are as welcome as successes.
+The most useful contribution is a test, on the air or in a room. [docs/testing-on-air.md](docs/testing-on-air.md) says how. Each run of `ratchet-modem --test` leaves a folder with a log and a recording; zip it and email it to test.hf.ratchet@proton.me, or post it under [test results](https://github.com/jliphard/ratchet-hf/discussions/categories/test-results), with your radio, sound interface, band, and roughly how far apart the stations were. Failures are as welcome as successes.
 
 A recording holds whatever was on the frequency while you tested. We may publish recordings as test data unless you ask us not to.
+
+No station to test with? The [test partners board](https://github.com/jliphard/ratchet-hf/discussions/categories/test-partners) is where testers find each other.
 
 Test only with stations whose operators have agreed to it, stay at the radio, and identify as your licence requires.
 

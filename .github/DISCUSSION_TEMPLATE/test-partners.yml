@@ -1,0 +1,46 @@
+title: "Looking for a test partner: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Say where you are and when you can be on the air, and someone within reach can answer. Arrange the time and frequency between yourselves, here or by any means you like. Finish the title with your region and bands, for example "Colorado, 40 m and 20 m".
+
+        Everything here is public. Give a call sign or other contact only if you are happy for it to be seen.
+  - type: input
+    id: where
+    attributes:
+      label: Where you are
+      description: A region or a grid square is enough.
+      placeholder: Northern California, CM87
+    validations:
+      required: true
+  - type: input
+    id: bands
+    attributes:
+      label: Bands you can use
+      placeholder: 40 m, 20 m
+    validations:
+      required: true
+  - type: textarea
+    id: when
+    attributes:
+      label: When you can be on the air
+      description: Days and times in UTC.
+      placeholder: Most evenings 0200 to 0500 UTC, weekends from 1600 UTC
+    validations:
+      required: true
+  - type: textarea
+    id: station
+    attributes:
+      label: Your station
+      description: Radio, sound interface, how the radio is keyed (VOX, Hamlib, the interface's own), and your computer's system.
+      placeholder: IC-7300 over USB, keyed through rigctld, on Windows 11
+    validations:
+      required: false
+  - type: input
+    id: reach
+    attributes:
+      label: How to reach you
+      description: Replies here will reach you by GitHub. Add a call sign or an address if you prefer another way.
+    validations:
+      required: false

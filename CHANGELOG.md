@@ -10,6 +10,7 @@ All notable changes to Ratchet are recorded here. The project was called Braza u
 - `ROADMAP.md` is rewritten as a list of open questions. The old one described work finished weeks ago.
 - `CONTRIBUTING.md` says how to send test results and changes. Its rules about VARA material are unchanged.
 - Out-of-date statements about tuning error removed from the report, the protocol and the modem's README.
+- Testers can find each other without anyone in between: a test partners board and a test results board in the repository's Discussions, each with a form, and the README and the guide point to them.
 - Test results can be sent by email, to test.hf.ratchet@proton.me. The README, the tester's guide and the message `--test` prints all say so; the programs of 0.5.1 still print only the issues page.
 
 ## 0.5.1 (2026-12-23)

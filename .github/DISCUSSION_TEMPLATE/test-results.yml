@@ -1,0 +1,44 @@
+title: "Test result: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for testing. A test that failed is as useful as one that worked.
+
+        Each run of `ratchet-modem --test` leaves a folder named `ratchet-test-`, the time and your call sign. Zip it and drag it into the last box below. If it is too large to attach, or you would rather not post it in public, email it to test.hf.ratchet@proton.me and say so here. The recording in it holds whatever was on the frequency.
+  - type: input
+    id: stations
+    attributes:
+      label: The two stations
+      description: Regions or grid squares, and roughly how far apart.
+      placeholder: Northern California to Colorado, about 1,500 km
+    validations:
+      required: true
+  - type: input
+    id: band
+    attributes:
+      label: Band, and date and time in UTC
+      placeholder: 40 m, 26 December 2026, 0310 UTC
+    validations:
+      required: true
+  - type: textarea
+    id: station
+    attributes:
+      label: Your radio, sound interface and keying
+      placeholder: FT-891 with a SignaLink, keyed by the SignaLink's own VOX
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: In your own words. Did the stations connect? Did the bytes arrive? Anything odd?
+    validations:
+      required: true
+  - type: textarea
+    id: folder
+    attributes:
+      label: The test folder, zipped
+      description: Drag the zip here. Both stations' folders are worth much more than one.
+    validations:
+      required: false

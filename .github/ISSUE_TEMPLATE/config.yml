@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Find a test partner
+    url: https://github.com/jliphard/ratchet-hf/discussions/categories/test-partners
+    about: Say where you are and when you can be on the air, or answer someone who has.
+  - name: Report a test
+    url: https://github.com/jliphard/ratchet-hf/discussions/categories/test-results
+    about: Tell us how an on-air test went, whether it worked or not.
+  - name: How to test
+    url: https://github.com/jliphard/ratchet-hf/blob/main/docs/testing-on-air.md
+    about: The guide for testers.
