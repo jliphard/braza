@@ -160,8 +160,9 @@ fn many_short_exchanges_stay_quick() {
     }
     assert!(p.got_b == sent_a && p.got_a == sent_b);
     let per = (p.secs() - 3.0) / 20.0;
-    // Every message costs one full frame and its answer, about 7 s, however short it is.
-    assert!(per < 7.5, "{per:.1} s per message\n{}", p.log.join("\n"));
+    // Each fits a quarter-length packet: 1.4 s on the air, and 0.9 s for the answer.
+    assert!(per < 2.9, "{per:.1} s per message\n{}", p.log.join("\n"));
+    eprintln!("200-byte messages: {per:.2} s each");
 }
 
 #[test]
@@ -300,4 +301,66 @@ fn random_deaf_spells_never_stall_or_corrupt() {
         worst = worst.max(p.secs());
     }
     assert!(worst < 200.0, "the slowest trial took {worst} s");
+}
+
+#[test]
+fn short_messages_use_short_packets_on_poor_channels_too() {
+    // Thirty-byte messages, as in the opening lines of a mail session.
+    for (snr, doppler, limit) in [(20.0, 0.0, 2.6), (6.0, 0.5, 4.5), (0.0, 0.2, 8.0)] {
+        let mut p = Pair::new(snr, doppler, 11);
+        let (mut sent_a, mut sent_b) = (Vec::new(), Vec::new());
+        let mut t0 = 0.0;
+        for i in 0..12 {
+            let (x, y) = (bytes(30, 100 + i), bytes(30, 200 + i));
+            p.a.push_data(&x);
+            sent_a.extend(&x);
+            let n = sent_a.len();
+            p.until(600.0, "A's line", |p| p.got_b.len() == n);
+            if i == 0 {
+                t0 = p.secs(); // the first carries the call and the first speed report
+            }
+            p.b.push_data(&y);
+            sent_b.extend(&y);
+            let n = sent_b.len();
+            p.until(600.0, "B's line", |p| p.got_a.len() == n);
+        }
+        assert!(p.got_b == sent_a && p.got_a == sent_b);
+        let per = (p.secs() - t0) / 23.0;
+        eprintln!("30-byte messages at {snr} dB: {per:.2} s each");
+        assert!(per < limit, "{per:.1} s per message at {snr} dB\n{}", p.log.join("\n"));
+    }
+}
+
+#[test]
+fn a_false_acknowledgement_is_found_out_and_repaired() {
+    // B is deaf while A sends a packet, and A is then made to believe the
+    // packet was accepted. Acknowledgements carry no checksum, so this can
+    // happen, if rarely. The byte count in the control frames must catch it.
+    for (first, more, close) in [(300, 2000, false), (300, 0, true), (3000, 0, true), (40, 40, true)] {
+        let (m1, m2) = (bytes(first, 1), bytes(more, 2));
+        let mut p = Pair::new(20.0, 0.0, 7);
+        p.until(10.0, "the session", |p| p.a.connected() && p.b.connected());
+        p.deaf_b = Some((p.secs(), p.secs() + 6.0));
+        p.a.push_data(&m1);
+        p.until(60.0, "A to be waiting", |p| p.count("A ") >= 3);
+        let mut forged = false;
+        while !forged {
+            p.step();
+            forged = p.a.hear_false_ack();
+            assert!(p.secs() < 30.0, "never waited for an acknowledgement");
+        }
+        p.a.push_data(&m2);
+        if close {
+            p.a.close_input();
+        }
+        let n = first + more;
+        p.until(200.0, "the data, despite the false acknowledgement", |p| p.got_b.len() == n);
+        let all: Vec<u8> = m1.iter().chain(&m2).copied().collect();
+        assert!(p.got_b == all, "{first}+{more}: bytes differ");
+        assert!(p.count("sending the rest again") >= 1, "{first}+{more}: no repair was needed?\n{}", p.log.join("\n"));
+        if close {
+            p.until(260.0, "the close", |p| p.a.finished() && p.b.finished());
+            assert_eq!(p.ev_a.last(), Some(&Event::Disconnected("K7BBB".into(), "closed")));
+        }
+    }
 }

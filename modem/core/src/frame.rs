@@ -1,7 +1,7 @@
 //! Speed levels, the frame header, the packet format and the repeat schedule.
 
 use crate::fec::{crc32, crc8_bits, TAIL};
-use crate::ofdm::{payload_bits, HDR_INFO, NSYM_FULL};
+use crate::ofdm::{payload_bits, HDR_INFO, HDR_SYMS, NSYM_FULL};
 use crate::rng::Rng;
 
 /// What the receiver does with a failed frame, and what the sender sends next.
@@ -69,10 +69,61 @@ pub const MAX_TX: usize = 6;
 /// Bytes of a packet that are not user data: length, stream offset, checksum.
 pub const OVERHEAD: usize = 2 + 4 + 4;
 
+/// Short levels, for messages of a few bytes. A packet at one of these is
+/// sized for a first transmission of 31 symbols, a quarter of a frame, and
+/// every further transmission of it is 31 symbols too. In the header they are
+/// levels 11 to 14.
+pub const SHORT: [Level; 4] = [lv(2, 1, 6), lv(2, 1, 3), lv(2, 2, 3), lv(4, 2, 3)];
+/// The ordinary level with the same modulation and code rate as each short
+/// level, and so the same threshold.
+pub const SHORT_EQUIV: [usize; 4] = [1, 2, 4, 8];
+/// The header's level field for the first short level.
+pub const SHORT_BASE: usize = 11;
+
+pub fn is_short(level: usize) -> bool {
+    (SHORT_BASE..SHORT_BASE + SHORT.len()).contains(&level)
+}
+
+/// Modulation and code rate of a level, ordinary or short.
+pub fn spec(level: usize) -> Level {
+    if is_short(level) {
+        SHORT[level - SHORT_BASE]
+    } else {
+        LEVELS[level]
+    }
+}
+
+/// The ordinary level a level's robustness corresponds to.
+pub fn equiv(level: usize) -> usize {
+    if is_short(level) {
+        SHORT_EQUIV[level - SHORT_BASE]
+    } else {
+        level
+    }
+}
+
+/// Symbols in the first transmission of a packet at `level`.
+pub fn first_nsym(level: usize) -> usize {
+    if is_short(level) {
+        HDR_SYMS
+    } else {
+        NSYM_FULL
+    }
+}
+
 /// Information bits in a packet at `level`.
 pub fn info_bits(level: usize) -> usize {
-    let l = LEVELS[level];
-    payload_bits(NSYM_FULL, l.bps) * l.num / l.den - TAIL
+    let l = spec(level);
+    payload_bits(first_nsym(level), l.bps) * l.num / l.den - TAIL
+}
+
+/// The most robust short level that carries `bytes` in one packet and asks
+/// no more of the channel than the ordinary level `level` does.
+pub fn short_for(level: usize, bytes: usize) -> Option<usize> {
+    (0..SHORT.len())
+        .filter(|&i| SHORT_EQUIV[i] <= level)
+        .map(|i| SHORT_BASE + i)
+        .find(|&l| capacity(l) >= bytes)
 }
 
 /// User bytes a packet at `level` can carry.
@@ -88,8 +139,11 @@ pub fn select(snr_db: f32, margin_db: f32) -> usize {
         .unwrap_or(0)
 }
 
-/// Symbols in transmission number `txn` of a packet.
-pub fn nsym_for(mode: Mode, txn: usize) -> usize {
+/// Symbols in transmission number `txn` of a packet at `level`.
+pub fn nsym_for(mode: Mode, txn: usize, level: usize) -> usize {
+    if is_short(level) {
+        return HDR_SYMS;
+    }
     match (mode, txn) {
         (Mode::Ir, 1) => 31,
         (Mode::Ir, 2) => 62,
@@ -98,9 +152,10 @@ pub fn nsym_for(mode: Mode, txn: usize) -> usize {
 }
 
 /// Where in the packet's send order transmission `txn` starts.
-pub fn start_for(mode: Mode, txn: usize, bps: usize) -> usize {
+pub fn start_for(mode: Mode, txn: usize, level: usize) -> usize {
+    let bps = spec(level).bps;
     match mode {
-        Mode::Ir => (0..txn).map(|t| payload_bits(nsym_for(mode, t), bps)).sum(),
+        Mode::Ir => (0..txn).map(|t| payload_bits(nsym_for(mode, t, level), bps)).sum(),
         _ => 0,
     }
 }
@@ -148,7 +203,7 @@ impl Header {
             last: (v >> 2) & 1 == 1,
             mode: Mode::from_u8((v & 3) as u8)?,
         };
-        (h.level < LEVELS.len() && h.txn < MAX_TX).then_some(h)
+        ((h.level < LEVELS.len() || is_short(h.level)) && h.txn < MAX_TX).then_some(h)
     }
 }
 
@@ -156,8 +211,8 @@ impl Header {
 pub const CONTROL_LEVEL: usize = 15;
 /// Characters in a call sign field.
 pub const CALL_LEN: usize = 10;
-/// Information bits in a control frame: two call signs and a CRC-32.
-pub const CONTROL_INFO: usize = (2 * CALL_LEN + 4) * 8;
+/// Information bits in a control frame: two call signs, a byte count and a CRC-32.
+pub const CONTROL_INFO: usize = (2 * CALL_LEN + 4 + 4) * 8;
 
 /// What a control frame is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -230,14 +285,18 @@ pub fn normalize_call(s: &str) -> Option<String> {
 }
 
 /// A control frame's information bits: `to` and `from`, each 10 bytes of
-/// ASCII padded with spaces, then a CRC-32, all whitened with a sequence that
-/// depends on the kind. `to` is empty in an Id frame.
-pub fn build_control(kind: Kind, to: &str, from: &str) -> Vec<u8> {
-    let mut buf = [b' '; 2 * CALL_LEN + 4];
+/// ASCII padded with spaces; `received`, the number of bytes the sending
+/// station has received in this session, in order and without gaps; then a
+/// CRC-32. All are whitened with a sequence that depends on the kind. `to` is
+/// empty in an Id frame.
+pub fn build_control(kind: Kind, to: &str, from: &str, received: u32) -> Vec<u8> {
+    const N: usize = 2 * CALL_LEN + 4;
+    let mut buf = [b' '; N + 4];
     buf[..to.len()].copy_from_slice(to.as_bytes());
     buf[CALL_LEN..CALL_LEN + from.len()].copy_from_slice(from.as_bytes());
-    let c = crc32(&buf[..2 * CALL_LEN]);
-    buf[2 * CALL_LEN..].copy_from_slice(&c.to_be_bytes());
+    buf[2 * CALL_LEN..N].copy_from_slice(&received.to_be_bytes());
+    let c = crc32(&buf[..N]);
+    buf[N..].copy_from_slice(&c.to_be_bytes());
     whiten(&mut buf, 128 + kind as u8);
     let mut bits = Vec::with_capacity(CONTROL_INFO);
     for b in &buf {
@@ -246,24 +305,26 @@ pub fn build_control(kind: Kind, to: &str, from: &str) -> Vec<u8> {
     bits
 }
 
-/// The inverse of `build_control`: (to, from), or None when the checksum
-/// fails or `from` is not a call sign.
-pub fn parse_control(bits: &[u8], kind: Kind) -> Option<(String, String)> {
+/// The inverse of `build_control`: (to, from, received), or None when the
+/// checksum fails or `from` is not a call sign.
+pub fn parse_control(bits: &[u8], kind: Kind) -> Option<(String, String, u32)> {
+    const N: usize = 2 * CALL_LEN + 4;
     let mut buf: Vec<u8> = bits[..CONTROL_INFO]
         .chunks(8)
         .map(|c| c.iter().fold(0u8, |a, &b| (a << 1) | b))
         .collect();
     whiten(&mut buf, 128 + kind as u8);
-    if crc32(&buf[..2 * CALL_LEN]) != u32::from_be_bytes(buf[2 * CALL_LEN..].try_into().ok()?) {
+    if crc32(&buf[..N]) != u32::from_be_bytes(buf[N..].try_into().ok()?) {
         return None;
     }
+    let received = u32::from_be_bytes(buf[2 * CALL_LEN..N].try_into().ok()?);
     let field = |b: &[u8]| String::from_utf8_lossy(b).trim_end().to_string();
     let (to, from) = (field(&buf[..CALL_LEN]), field(&buf[CALL_LEN..2 * CALL_LEN]));
     let from = normalize_call(&from)?;
     if !to.is_empty() && normalize_call(&to).as_deref() != Some(to.as_str()) {
         return None;
     }
-    Some((to, from))
+    Some((to, from, received))
 }
 
 fn whiten(bytes: &mut [u8], pkt: u8) {
@@ -338,8 +399,8 @@ mod tests {
             let h = control_header_bits(kind);
             assert_eq!(parse_frame(&h), Some(Frame::Control(kind)));
             let to = if kind == Kind::Id { "" } else { "W6ABC-7" };
-            let mut bits = build_control(kind, to, "VE3/DL1XYZ");
-            assert_eq!(parse_control(&bits, kind), Some((to.to_string(), "VE3/DL1XYZ".to_string())));
+            let mut bits = build_control(kind, to, "VE3/DL1XYZ", 123_456);
+            assert_eq!(parse_control(&bits, kind), Some((to.to_string(), "VE3/DL1XYZ".to_string(), 123_456)));
             bits[40] ^= 1;
             assert_eq!(parse_control(&bits, kind), None);
         }
@@ -347,6 +408,24 @@ mod tests {
         let d = Header { level: 3, pkt: 5, txn: 1, last: false, mode: Mode::Ir };
         assert_eq!(parse_frame(&d.to_bits()), Some(Frame::Data(d)));
         assert_eq!(Header::from_bits(&control_header_bits(Kind::Id)), None);
+    }
+    #[test]
+    fn short_levels_are_chosen_for_short_messages() {
+        assert_eq!([capacity(11), capacity(12), capacity(13), capacity(14)], [36, 83, 176, 364]);
+        // The most robust one that fits, within what the channel supports.
+        assert_eq!(short_for(10, 20), Some(11));
+        assert_eq!(short_for(10, 80), Some(12));
+        assert_eq!(short_for(10, 300), Some(14));
+        assert_eq!(short_for(10, 400), None);
+        assert_eq!(short_for(2, 80), Some(12));
+        assert_eq!(short_for(2, 100), None);
+        assert_eq!(short_for(0, 10), None);
+        for l in 11..15 {
+            assert_eq!(nsym_for(Mode::Ir, 0, l), 31);
+            assert_eq!(nsym_for(Mode::Chase, 3, l), 31);
+            let h = Header { level: l, pkt: 1, txn: 0, last: true, mode: Mode::Ir };
+            assert_eq!(parse_frame(&h.to_bits()), Some(Frame::Data(h)));
+        }
     }
     #[test]
     fn call_signs_are_checked() {
@@ -358,7 +437,7 @@ mod tests {
     }
     #[test]
     fn packet_round_trip_at_every_level() {
-        for level in 0..LEVELS.len() {
+        for level in (0..LEVELS.len()).chain(SHORT_BASE..SHORT_BASE + SHORT.len()) {
             let data: Vec<u8> = (0..capacity(level))
                 .map(|i| (i * 7 + level) as u8)
                 .collect();

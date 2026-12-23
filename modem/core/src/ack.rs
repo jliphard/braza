@@ -65,6 +65,21 @@ pub fn modulate(msg: u8) -> Vec<f32> {
 /// Decodes the eight tones. `s` starts at the first tone. Returns None when
 /// the best message does not stand clear of the runner-up.
 pub fn decode(s: &[f32]) -> Option<u8> {
+    decode_with(s, 0.0)
+}
+
+/// As `decode`, and also None unless the message's eight tones hold at least a
+/// third of the energy found at all sixteen tone frequencies. An
+/// acknowledgement is one tone at a time; anything else that reaches here,
+/// such as the other station's data, whose pilots sit on these very
+/// frequencies, spreads its energy over all of them. Used in sessions, where
+/// a station may hear data while it waits for an acknowledgement, and where a
+/// false "accepted" would lose bytes. It costs nothing above about -10 dB SNR.
+pub fn decode_strict(s: &[f32]) -> Option<u8> {
+    decode_with(s, 1.0 / 3.0)
+}
+
+fn decode_with(s: &[f32], share: f32) -> Option<u8> {
     let fft = Fft::new(NFFT);
     let mut e = [[0f32; TONES]; TONE_SYMS];
     let mut x = vec![C::ZERO; NFFT];
@@ -84,7 +99,8 @@ pub fn decode(s: &[f32]) -> Option<u8> {
         .map(|(m, w)| ((0..TONE_SYMS).map(|i| e[i][w[i] as usize]).sum(), m as u8))
         .collect();
     score.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap());
-    if score[0].0 > 1.5 * score[1].0 {
+    let total: f32 = e.iter().flatten().sum();
+    if score[0].0 > 1.5 * score[1].0 && score[0].0 >= share * total {
         Some(score[0].1)
     } else {
         None
@@ -103,6 +119,21 @@ mod tests {
                 *v += 0.3 * r.gauss() as f32; // about -8 dB SNR in 3 kHz
             }
             assert_eq!(decode(&w[CHIRP_LEN..]), Some(m));
+            assert_eq!(decode_strict(&w[CHIRP_LEN..]), Some(m));
+        }
+    }
+    #[test]
+    fn data_is_not_taken_for_an_acknowledgement() {
+        // Whatever part of a data transmission lands where the tones should be.
+        let mut ofdm = crate::ofdm::Ofdm::new();
+        let mut r = Rng::new(5);
+        let hdr: Vec<u8> = (0..crate::ofdm::HDR_CODED).map(|_| (r.next_u64() & 1) as u8).collect();
+        for bps in [2, 4] {
+            let bits: Vec<u8> = (0..crate::ofdm::payload_bits(125, bps)).map(|_| (r.next_u64() & 1) as u8).collect();
+            let wave = ofdm.modulate(&hdr, &bits, 125, bps);
+            for start in (0..wave.len() - TONE_SYMS * SYM).step_by(37) {
+                assert_eq!(decode_strict(&wave[start..start + TONE_SYMS * SYM]), None, "at sample {start}");
+            }
         }
     }
 }

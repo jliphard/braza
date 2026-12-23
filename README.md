@@ -1,8 +1,10 @@
 # Ratchet
 
-An open modem for HF radio data links that keeps what a failed transmission taught it. Hybrid automatic repeat request (hybrid ARQ) for adaptive HF links.
+Ratchet is an open modem for HF radio data links that builds on failed transmissions instead of discarding them.
 
-Ratchet asks one question: how much faster does an adaptive HF data link get if the receiver stops throwing away frames that fail to decode? A link-level simulation says about 50% in the median and about 80% in ordinary slow fading. A first sample-level test modem shows the same pattern at about two-thirds the size. This repository holds the analysis and the simulator behind those numbers.
+In hybrid automatic repeat request (hybrid ARQ, or HARQ), the receiver first tries to correct errors with the code the sender added. If that fails, it keeps the noisy signal and combines it with what the sender transmits next, which may be a repeat or further parity. HARQ does not guarantee higher throughput. What it gains depends on how well the modem is matched to the channel, which here is the ionosphere. It is also an open question how much HARQ adds to a link that already adapts its speed to recent measurements of the channel. On a channel that never changes, such a link picks a speed that always works, nothing fails, and HARQ has nothing to do.
+
+Ratchet asks one question: how much faster does an adaptive HF data link get when HARQ is added? A link-level simulation says about 50% in the median and about 80% in ordinary slow fading. A sample-level test modem shows the same pattern at about two-thirds the size, and a working modem, run through a simulated ionosphere, carries 38 to 59% more than a fair baseline. This repository holds the analysis, the simulators and the modem.
 
 ## The name
 

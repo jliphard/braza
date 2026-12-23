@@ -173,7 +173,7 @@ enum SendState {
     /// already been written off as unanswered, and this is the extra spell of
     /// listening a station in a session adds before it repeats.
     WaitAck { deadline: u64, counted: bool },
-    AckTones { start: u64, counted: bool },
+    AckTones { start: u64, counted: bool, deadline: u64 },
     Done,
 }
 
@@ -236,6 +236,12 @@ pub struct Station {
     broken: bool,
     /// We said "over" and may have been answered with data instead of an acknowledgement.
     implied: bool,
+    /// Bytes acknowledged packet by packet but not yet covered by a count from
+    /// the other station, and the stream offset of the first of them.
+    unconfirmed: VecDeque<u8>,
+    confirmed: u32,
+    /// Counts asked for before closing.
+    checks: u32,
     /// How long a station without the turn waits in silence before taking it.
     silence: u64,
     connected: bool,
@@ -288,6 +294,9 @@ impl Station {
             dice,
             broken: false,
             implied: false,
+            unconfirmed: VecDeque::new(),
+            confirmed: 0,
+            checks: 0,
             silence: OFFER_MAX + 15 * FS as u64,
             connected: false,
             peer: String::new(),
@@ -329,6 +338,21 @@ impl Station {
     /// Receiver: bytes delivered since the last call, in order, without gaps or repeats.
     pub fn take_data(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.out)
+    }
+
+    /// For tests: behaves as if an acknowledgement saying "accepted" had just
+    /// been heard for the packet in flight, though none was sent. Returns
+    /// false if the station is not waiting for an acknowledgement.
+    #[doc(hidden)]
+    pub fn hear_false_ack(&mut self) -> bool {
+        if !(self.sending && self.pkt.is_some() && matches!(self.send, SendState::WaitAck { counted: false, .. })) {
+            return false;
+        }
+        self.answer(Some(ack::message(true, self.level)));
+        if self.sending {
+            self.send = SendState::Idle { at: self.now + GAP + ACK_LEN as u64 };
+        }
+        true
     }
 
     /// Session events since the last call.
@@ -567,7 +591,7 @@ impl Station {
     /// The waveform of a control frame: preamble, header, and the call signs
     /// spread over the same 31 symbols.
     fn control_wave(&mut self, kind: Kind, to: &str, from: &str) -> Vec<f32> {
-        let code = encode(&frame::build_control(kind, to, from));
+        let code = encode(&frame::build_control(kind, to, from, self.expected));
         let order = send_order(CONTROL_INFO + TAIL);
         let bits: Vec<u8> = (0..payload_bits(HDR_SYMS, 2))
             .map(|i| code[order[i % order.len()] as usize])
@@ -583,7 +607,7 @@ impl Station {
     }
 
     /// Decodes the call signs of a control frame whose symbols begin at `start`.
-    fn read_control(&mut self, start: u64, kind: Kind) -> Option<(String, String)> {
+    fn read_control(&mut self, start: u64, kind: Kind) -> Option<(String, String, u32)> {
         let a = (start - self.rx_base) as usize;
         let soft = self.ofdm.demodulate(&self.rx[a..a + HDR_SYMS * SYM], HDR_SYMS, 2);
         let order = send_order(CONTROL_INFO + TAIL);
@@ -595,6 +619,45 @@ impl Station {
         frame::parse_control(&bits[..CONTROL_INFO], kind)
     }
 
+    /// The other station reports having `count` of our bytes. An
+    /// acknowledgement is a few tones with no checksum, and once in a long
+    /// while one is heard that was never sent. The count is carried under a
+    /// CRC-32, so it is the truth: if it is behind what we believe was
+    /// delivered, the bytes in between go out again.
+    fn confirm(&mut self, count: u32) {
+        if let Some(p) = &self.pkt {
+            if count == self.offset + p.data.len() as u32 {
+                // It has the packet we are still repeating: our acknowledgement was lost.
+                self.answer(Some(ack::message(true, self.level)));
+            }
+        }
+        if count < self.confirmed || count > self.offset {
+            return; // older than what we already know, or nonsense
+        }
+        self.unconfirmed.drain(..(count - self.confirmed) as usize);
+        self.confirmed = count;
+        self.checks = 0;
+        if count == self.offset {
+            return;
+        }
+        self.note(format!(
+            "the other station has {count} of our bytes, not {}: sending the rest again",
+            self.offset
+        ));
+        if let Some(p) = self.pkt.take() {
+            for b in p.data.iter().rev() {
+                self.queue.push_front(*b);
+            }
+        }
+        while let Some(b) = self.unconfirmed.pop_back() {
+            self.queue.push_front(b);
+        }
+        self.offset = count;
+        if self.closing == Some("closed") {
+            self.closing = None; // not yet: there is data again
+        }
+    }
+
     fn hang_up(&mut self, reason: &'static str) {
         if self.connected {
             self.connected = false;
@@ -603,6 +666,7 @@ impl Station {
             // Whatever was still waiting to be sent belongs to this session only.
             self.pkt = None;
             self.queue.clear();
+            self.unconfirmed.clear();
             self.eof = false;
             self.events.push(Event::Disconnected(self.peer.clone(), reason));
             self.note(format!("session with {} over: {}", self.peer, reason));
@@ -611,7 +675,15 @@ impl Station {
 
     /// Sender: what follows a control frame, given the answer if there was one.
     /// `at` is when the next transmission may start.
-    fn control_done(&mut self, kind: Kind, attempt: u32, reply: Option<(Kind, String, String)>, at: u64) {
+    fn control_done(&mut self, kind: Kind, attempt: u32, reply: Option<(Kind, String, String, u32)>, at: u64) {
+        // Whatever kind of frame the other station answered with, it says how
+        // many of our bytes it has.
+        if let Some((_, _, rf, count)) = &reply {
+            if self.connected && *rf == self.peer {
+                self.confirm(*count);
+            }
+        }
+        let reply = reply.map(|(k, t, f, _)| (k, t, f));
         let my = self.my_call();
         let to = self.other_call(kind);
         let from_peer = |r: &Option<(Kind, String, String)>, k: Kind| {
@@ -654,7 +726,11 @@ impl Station {
             }
             Kind::Disconnect => {
                 if from_peer(&reply, Kind::Disconnect) || attempt + 1 >= DISCONNECT_TRIES {
-                    let reason = self.closing.unwrap_or("closed");
+                    let mut reason = self.closing.unwrap_or("closed");
+                    if reason == "closed" && self.confirmed < self.offset {
+                        // Nothing with a checksum ever said the last bytes arrived.
+                        reason = "closed, delivery not confirmed";
+                    }
                     self.hang_up(reason);
                     self.closing = None;
                     self.eof = false;
@@ -735,7 +811,7 @@ impl Station {
                         return;
                     }
                     let reply = match parsed {
-                        Some(Frame::Control(k)) => self.read_control(start, k).map(|(t, f)| (k, t, f)),
+                        Some(Frame::Control(k)) => self.read_control(start, k).map(|(t, f, c)| (k, t, f, c)),
                         _ => None,
                     };
                     match reply {
@@ -759,6 +835,14 @@ impl Station {
                     if self.cfg.calls.is_some() {
                         if self.closing.is_none() && self.now > self.last_heard + LINK_TIMEOUT {
                             self.closing = Some("link timed out");
+                        }
+                        if self.closing == Some("closed") && self.confirmed < self.offset && self.checks < 3 {
+                            // Before leaving, have the other station say how much
+                            // it has. Its answer is under a checksum, where the
+                            // acknowledgements were not.
+                            self.checks += 1;
+                            self.send = SendState::Control { at, kind: Kind::Id, attempt: 0 };
+                            continue;
                         }
                         if let Some(reason) = self.closing {
                             // After a timeout nobody is expected to answer: say goodbye once.
@@ -793,9 +877,9 @@ impl Station {
                         last: p.last,
                         mode: self.cfg.mode,
                     };
-                    let bps = LEVELS[p.level].bps;
-                    let nsym = frame::nsym_for(self.cfg.mode, p.txn);
-                    let start = frame::start_for(self.cfg.mode, p.txn, bps);
+                    let bps = frame::spec(p.level).bps;
+                    let nsym = frame::nsym_for(self.cfg.mode, p.txn, p.level);
+                    let start = frame::start_for(self.cfg.mode, p.txn, p.level);
                     let bits: Vec<u8> = (0..payload_bits(nsym, bps))
                         .map(|i| p.code[p.order[(start + i) % p.order.len()] as usize])
                         .collect();
@@ -835,7 +919,7 @@ impl Station {
                 SendState::WaitAck { deadline, counted } if self.cfg.calls.is_some() => {
                     match self.find_either(deadline) {
                         Some((false, c)) => {
-                            self.send = SendState::AckTones { start: c + CHIRP_LEN as u64, counted }
+                            self.send = SendState::AckTones { start: c + CHIRP_LEN as u64, counted, deadline }
                         }
                         Some((true, c)) => {
                             self.send = SendState::Instead { start: c + CHIRP_LEN as u64, deadline, counted }
@@ -909,6 +993,7 @@ impl Station {
                         self.send = SendState::AckTones {
                             start: c + CHIRP_LEN as u64,
                             counted: false,
+                            deadline,
                         }
                     }
                     None if self.scan > deadline && self.cand.is_none() => {
@@ -921,19 +1006,28 @@ impl Station {
                     }
                     None => return,
                 },
-                SendState::AckTones { start, counted } => {
+                SendState::AckTones { start, counted, deadline } => {
                     let len = ack::TONE_SYMS * SYM;
                     if self.now < start + len as u64 {
                         return;
                     }
-                    let msg = ack::decode(self.slice(start, len));
+                    let msg = if self.cfg.calls.is_some() {
+                        ack::decode_strict(self.slice(start, len))
+                    } else {
+                        ack::decode(self.slice(start, len))
+                    };
                     self.scan = start + len as u64;
                     if self.cfg.calls.is_some() && (msg.is_none() || self.pkt.is_none()) {
                         // Perhaps not an acknowledgement at all: search again from
                         // just past this chirp, so a frame that follows is not missed.
                         self.scan = start - CHIRP_LEN as u64 + RESCAN;
+                        self.both = None;
                         if counted {
-                            self.send = SendState::Idle { at: self.now };
+                            // Still within the extra spell of listening: carry on
+                            // with it. Transmitting now, on the strength of a
+                            // chirp that led nowhere, could land on top of the
+                            // very frame whose first milliseconds set it off.
+                            self.send = SendState::WaitAck { deadline, counted: true };
                         } else {
                             self.stats.missed += 1;
                             self.note("acknowledgement unreadable".into());
@@ -980,7 +1074,13 @@ impl Station {
         if self.queue.is_empty() && !self.eof {
             return false;
         }
-        let n = frame::capacity(self.level).min(self.queue.len());
+        // In a session, a message that fits a quarter-length packet goes in one.
+        let level = if self.cfg.calls.is_some() {
+            frame::short_for(self.level, self.queue.len()).unwrap_or(self.level)
+        } else {
+            self.level
+        };
+        let n = frame::capacity(level).min(self.queue.len());
         let data: Vec<u8> = self.queue.drain(..n).collect();
         let fin = self.eof && self.queue.is_empty();
         // In a session the bit means "over": nothing more to send for now. The
@@ -989,11 +1089,11 @@ impl Station {
         let last = if self.cfg.calls.is_some() { self.queue.is_empty() && !fin } else { fin };
         let pkt = self.next_pkt;
         self.next_pkt = (self.next_pkt + 1) & 63;
-        let code = encode(&frame::build_info(&data, self.offset, self.level, pkt));
-        let order = send_order(frame::info_bits(self.level) + TAIL);
+        let code = encode(&frame::build_info(&data, self.offset, level, pkt));
+        let order = send_order(frame::info_bits(level) + TAIL);
         self.pkt = Some(TxPacket {
             data,
-            level: self.level,
+            level,
             pkt,
             txn: 0,
             last,
@@ -1017,6 +1117,7 @@ impl Station {
             self.stats.packets += 1;
             self.stats.bytes += p.data.len() as u64;
             self.stats.sent += p.data.len() as u64;
+            self.unconfirmed.extend(p.data.iter().copied());
             self.stats.repeated += (p.txn > 0) as u64;
             self.offset += p.data.len() as u32;
             let (last, fin) = (p.last, p.fin);
@@ -1035,7 +1136,13 @@ impl Station {
             return;
         }
         p.txn += 1;
-        if self.cfg.mode == Mode::Discard && asked.is_some_and(|a| a != p.level) {
+        let robust = frame::equiv(p.level);
+        let rebuild = if frame::is_short(p.level) {
+            asked.is_some_and(|a| a < robust)
+        } else {
+            asked.is_some_and(|a| a != p.level)
+        };
+        if self.cfg.mode == Mode::Discard && rebuild {
             // Nothing is kept from a failed frame in this mode, so nothing ties
             // the repeat to the old level: send the bytes again as a new packet
             // at the level the receiver now asks for.
@@ -1052,7 +1159,7 @@ impl Station {
             for b in p.data.iter().rev() {
                 self.queue.push_front(*b);
             }
-            self.level = asked.unwrap_or(p.level).min(p.level.saturating_sub(1));
+            self.level = asked.unwrap_or(robust).min(robust.saturating_sub(1));
             self.note(format!(
                 "packet {} abandoned after {} transmissions",
                 p.pkt, MAX_TX
@@ -1168,21 +1275,24 @@ impl Station {
                     }
                 }
                 RecvState::Payload { start, hdr } => {
-                    let nsym = frame::nsym_for(hdr.mode, hdr.txn);
+                    let nsym = frame::nsym_for(hdr.mode, hdr.txn, hdr.level);
                     let len = nsym * SYM;
                     if self.now < start + len as u64 {
                         return;
                     }
                     let (accepted, snr, fresh) = self.receive(start, hdr, nsym);
                     if self.broken {
+                        // A hole in the stream. Say how much we have, in a frame
+                        // with a checksum, in place of the acknowledgement: the
+                        // other station then sends the missing bytes again.
                         self.broken = false;
-                        let (peer, my) = (self.peer.clone(), self.my_call());
-                        self.tx_wave = self.control_wave(Kind::Disconnect, &peer, &my);
+                        let my = self.my_call();
+                        self.note("bytes are missing: telling the other station how many we have".into());
+                        self.tx_wave = self.control_wave(Kind::Id, "", &my);
                         self.tx_start = (start + len as u64 + GAP).max(self.now);
                         let until = self.tx_start + self.tx_wave.len() as u64;
-                        self.hang_up("data lost");
-                        self.closing = None;
-                        self.ended = true;
+                        self.last_id = until;
+                        self.free_at = until + GAP;
                         self.scan = until;
                         self.cand = None;
                         self.recv = RecvState::Answering { until };
@@ -1209,10 +1319,11 @@ impl Station {
                             }
                         }
                         Policy::Loop { target, deep } => {
+                            let robust = frame::equiv(hdr.level);
                             if fresh && hdr.txn == 0 {
-                                if !accepted && hdr.level > 0 {
+                                if !accepted && robust > 0 {
                                     self.margin += MARGIN_UP;
-                                } else if accepted && hdr.level < top {
+                                } else if accepted && robust < top {
                                     self.margin -= MARGIN_UP * target / (1.0 - target);
                                 }
                             } else if fresh && !accepted {
@@ -1236,8 +1347,8 @@ impl Station {
                         // sending, so the turn is its own, whatever we believed.
                         if self.implied && self.pkt.as_ref().is_some_and(|p| p.last) {
                             // And it follows our "over": our packet was accepted.
-                            let ours = self.pkt.as_ref().unwrap().level;
-                            self.answer(Some(ack::message(true, ours)));
+                            // Nothing was said about speed, so keep the level we had.
+                            self.answer(Some(ack::message(true, self.level)));
                         }
                         self.implied = false;
                         self.turn = false;
@@ -1270,8 +1381,8 @@ impl Station {
 
     /// Receiver: acts on a control frame and returns the answer to transmit, if any.
     /// `at` is when a station taking the turn may start to transmit.
-    fn control_heard(&mut self, kind: Kind, heard: Option<(String, String)>, at: u64) -> Option<Vec<f32>> {
-        let Some((to, from)) = heard else {
+    fn control_heard(&mut self, kind: Kind, heard: Option<(String, String, u32)>, at: u64) -> Option<Vec<f32>> {
+        let Some((to, from, count)) = heard else {
             self.note("control frame unreadable".into());
             return None;
         };
@@ -1279,6 +1390,9 @@ impl Station {
         if self.cfg.calls.is_none() {
             self.note(format!("heard {kind:?} from {from}"));
             return None;
+        }
+        if self.connected && from == self.peer && kind != Kind::Connect {
+            self.confirm(count);
         }
         match kind {
             Kind::Connect if to == my && (!self.connected || self.peer == from) => {
@@ -1291,6 +1405,8 @@ impl Station {
                     self.gone = false;
                     self.turn = false;
                     self.offset = 0;
+                    self.confirmed = 0;
+                    self.unconfirmed.clear();
                     self.next_pkt = 0;
                     self.pkt = None;
                     self.level = self.cfg.start_level.min(LEVELS.len() - 1);
@@ -1333,7 +1449,7 @@ impl Station {
     /// packet, and tries to decode. Returns (accepted, SNR estimate).
     fn receive(&mut self, start: u64, hdr: Header, nsym: usize) -> (bool, f32, bool) {
         self.stats.transmissions += 1;
-        let bps = LEVELS[hdr.level].bps;
+        let bps = frame::spec(hdr.level).bps;
         let a = (start - self.rx_base) as usize;
         let soft = self.ofdm.demodulate(&self.rx[a..a + nsym * SYM], nsym, bps);
         self.last_heard = self.now;
@@ -1353,7 +1469,7 @@ impl Station {
         if hdr.mode == Mode::Discard {
             cur.soft.iter_mut().for_each(|v| *v = 0.0);
         }
-        let first = frame::start_for(hdr.mode, hdr.txn, bps);
+        let first = frame::start_for(hdr.mode, hdr.txn, hdr.level);
         for (i, v) in soft.payload.iter().enumerate() {
             cur.soft[cur.order[(first + i) % cur.order.len()] as usize] += v;
         }
@@ -1363,8 +1479,8 @@ impl Station {
         };
         if offset > self.expected && self.connected {
             // Bytes are missing: the other station believes we accepted a packet
-            // we never had. Nothing here can repair that, so the session ends
-            // rather than hand the host a stream with a hole in it.
+            // we never had. This packet cannot be placed; the station is told
+            // how many bytes we do have, and sends the rest again.
             self.broken = true;
             return (false, soft.snr_db, true);
         }

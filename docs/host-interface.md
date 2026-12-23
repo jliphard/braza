@@ -126,6 +126,6 @@ An incoming call looks the same from `Connected` on, with `incoming` set, after 
 
 The modems pass the sending role back and forth by themselves (protocol section 14.5), so either host may write at any time. That part exists and is tested. This interface is the next piece of work and will be built on top of it.
 
-One limit a host will notice today: every message costs at least one full frame, about 7 s with its answer, however short it is. Short frames for short messages are planned.
+A message of up to 364 bytes goes in a quarter-length packet and takes about 2.3 s with its answer on a good channel. Anything longer takes at least one full frame, about 7 s.
 
 Ratchet keeps its rule of no outside dependencies by encoding these few messages by hand. Hosts are expected to use generated code.

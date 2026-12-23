@@ -4,6 +4,16 @@ All notable changes to Ratchet are recorded here. The project was called Braza u
 
 ## Unreleased
 
+### Short messages and verified delivery
+
+- Short packets. In a session a message of up to 364 bytes goes in a packet a quarter of a frame long. A short exchange takes about 2.3 s per message at 20 and 6 dB and 3.8 s at 0 dB, where it took about 7 s.
+- A count of bytes received, under a checksum, in every control frame. A station that learns the other has fewer of its bytes than the acknowledgements led it to believe sends them again, and a station checks the count before it closes a session. A stream with a hole in it is now repaired where it used to end the session.
+- Acknowledgements are checked more strictly in a session, so that the other station's data is not mistaken for one. A stress run had shown exactly that: a falsely heard "accepted" lost 62 bytes without any sign.
+- A session that closes without the last bytes being confirmed says so: "closed, delivery not confirmed".
+- A false preamble heard while a station waits before repeating no longer makes it transmit at once, which had put two stations in step for good in one stress case.
+- Sixteen tests of sessions and two-way data. One-off stress runs of 2,200 exchanges, with both stations deaf at random for up to 20 s on channels down to 0 dB, lost no byte and stalled nowhere; ten ended with one station timing out, having been deaf through the other's goodbye.
+- The one-way regression grid is still identical in all 84 cases.
+
 ### Modem
 
 - Sessions. Stations given call signs (`--mycall`, and `--call` for the sender) open a session with a call and an answer, and close it with a goodbye from each. A listener answers only calls addressed to it.
@@ -25,8 +35,7 @@ All notable changes to Ratchet are recorded here. The project was called Braza u
 
 - Data transmissions carry no address, so a station in a session acknowledges data from a third station on the same frequency.
 - A station cannot ask for the turn while the other is sending.
-- Every message costs at least one full frame, about 7 s with its answer, however short. Twenty 200-byte messages back and forth take over two minutes on a perfect channel.
-- A falsely acknowledged packet ends the session; there is no repair yet.
+- A message just too long for a short packet costs a full frame, about 7 s.
 
 ## 0.4.0 (2026-12-22)
 

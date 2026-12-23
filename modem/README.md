@@ -93,7 +93,7 @@ send:    41.46s  bye   K7BBB de W6AAA
 send:    44.48s  session with K7BBB over: closed
 ```
 
-Inside a session either station can send. One has the turn at a time; it passes with the last packet of a message, and a station with nothing to say offers it every so often. Give both stations `--send` and `--recv` to see two files cross.
+Inside a session either station can send. One has the turn at a time; it passes with the last packet of a message, and a station with nothing to say offers it every so often. Give both stations `--send` and `--recv` to see two files cross. A message of up to 364 bytes travels in a quarter-length packet, so short exchanges take about 2.3 s each on a good channel.
 
 Setting up and closing cost about 3 s each. Without call signs the modem behaves as before, which is what `run_link.sh` and every figure in this repository use. Section 14 of the protocol specification has the details.
 

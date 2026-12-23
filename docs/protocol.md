@@ -157,6 +157,17 @@ The threshold is the SNR at which the reference implementation loses 10% of fram
 
 At levels 0 and 1 the 3n coded bits fill less than one frame, so the send order wraps and every bit is sent several times.
 
+Four short levels carry messages of a few bytes. A packet at one of them is sized for 31 symbols, a quarter of a frame: k is `floor(N × num / den) − 6` with N the payload bits of a 31-symbol transmission. Each has the modulation and code rate of an ordinary level, and decodes at that level's threshold.
+
+| Level | Modulation | Code rate | Information bits | User bytes | As robust as level |
+|---|---|---|---|---|---|
+| 11 | QPSK | 1/6 | 369 | 36 | 1 |
+| 12 | QPSK | 1/3 | 744 | 83 | 2 |
+| 13 | QPSK | 2/3 | 1494 | 176 | 4 |
+| 14 | 16-QAM | 2/3 | 2994 | 364 | 8 |
+
+A receiver never asks for a short level; its acknowledgements name ordinary levels only. In a session, a sender whose whole queue fits one short packet uses the most robust short level that holds it, among those no less robust than the level it was last asked to use. Otherwise, and always outside a session, it uses the ordinary level.
+
 Transmissions of a packet are numbered from 0. The mode decides their length and starting position:
 
 | Mode | Number | Transmission 0 | Transmission 1 | Transmission 2 | Transmissions 3 to 5 |
@@ -164,6 +175,8 @@ Transmissions of a packet are numbered from 0. The mode decides their length and
 | Discard | 0 | 125 symbols from position 0 | the same | the same | the same |
 | Chase | 1 | 125 symbols from position 0 | the same | the same | the same |
 | Incremental redundancy | 2 | 125 symbols from position 0 | 31 symbols | 62 symbols | 125 symbols each |
+
+Every transmission of a packet at a short level is 31 symbols. In Discard and Chase each starts at position 0; in incremental redundancy each continues where the previous one ended.
 
 In incremental redundancy each transmission starts where the previous one ended in the send order.
 
@@ -180,7 +193,7 @@ Every transmission carries a 24-bit header:
 
 | Bits | Field |
 |---|---|
-| 4 | Level, 0 to 10; 15 marks a control frame (section 14) |
+| 4 | Level: 0 to 10, or 11 to 14 for the short levels (section 9); 15 marks a control frame (section 14) |
 | 6 | Packet number, 0 to 63, increasing by 1 (mod 64) for each new packet |
 | 3 | Transmission number, 0 to 5 |
 | 1 | Last: set on the packet that ends the transfer; in a session, "over" (section 14.5) |
@@ -286,9 +299,9 @@ A control frame is an upward chirp followed by exactly 31 symbols. Its header (s
 | 3 | Disconnect | the other station | Disconnect |
 | 4 | Id | empty | Id |
 
-The 1125 cells of those symbols that do not carry the header carry 24 bytes: `to` (10 bytes) and `from` (10 bytes), each in upper-case ASCII padded on the right with spaces, then the CRC-32 of those 20 bytes, most significant byte first. The 24 bytes are whitened as a packet is (section 11), with the generator seeded `0x5C2A0000 + 128 + kind`. `from` is always the transmitting station.
+The 1125 cells of those symbols that do not carry the header carry 28 bytes: `to` (10 bytes) and `from` (10 bytes), each in upper-case ASCII padded on the right with spaces; `received` (4 bytes, most significant first), the number of bytes the transmitting station has received in this session, in order and without gaps; then the CRC-32 of those 24 bytes, most significant byte first. The 28 bytes are whitened as a packet is (section 11), with the generator seeded `0x5C2A0000 + 128 + kind`. `from` is always the transmitting station.
 
-The 192 bits are encoded with the mother code (198 steps, 594 coded bits). The transmission is QPSK and carries 2250 coded bits: bit i is coded bit `order[i mod 594]`, with `order` the send order of section 8 for 594 bits, so each coded bit goes out three or four times. Interleaving and cell mapping are those of any 31-symbol QPSK transmission (sections 6 and 7).
+The 224 bits are encoded with the mother code (230 steps, 690 coded bits). The transmission is QPSK and carries 2250 coded bits: bit i is coded bit `order[i mod 690]`, with `order` the send order of section 8 for 690 bits, so each coded bit goes out three or four times. Interleaving and cell mapping are those of any 31-symbol QPSK transmission (sections 6 and 7).
 
 A control frame is as robust as the slowest data level, and every station can read it without knowing anything about the session. That is deliberate: these frames are how a station identifies itself.
 
@@ -336,12 +349,15 @@ When things go wrong:
 - A station whose transmission draws no usable answer listens for a further 0.3 to 2.3 s, chosen at random, before repeating. Without this, two stations that each believe they have the turn repeat in step, each transmitting while the other does, and never hear each other.
 - A station that has the turn and hears something that looks like the other's data, but does not decode, waits 1.7 s after answering before it transmits.
 - A station without the turn that hears nothing for 40 to 60 s takes it. The station with the turn would have offered it within 30 s, so this much silence means both believe the other has it.
-- A station that decodes a packet whose offset is beyond the bytes it has received has lost data it can never get back, because the sender believes them delivered. It sends Disconnect and ends the session. The host is told; it is never handed a stream with a hole in it.
+- An acknowledgement is eight tones with no checksum, and once in a long while a station hears "accepted" when none was sent. The `received` count in control frames is under a CRC-32 and is the truth. A station that learns from it that the other has fewer of its bytes than it believed sends the bytes in between again. If the count shows the other station has the packet still being repeated, that packet counts as accepted.
+- Before it closes a session, a station that has bytes not yet covered by such a count sends Id and waits for the answer, up to three times.
+- A station that decodes a packet whose offset is beyond the bytes it has received answers with Id in place of the acknowledgement. The count in it tells the sender what to send again. The host is never handed a stream with a hole in it.
+- In a session a station accepts an acknowledgement only if the eight tones of the decoded message hold at least a third of the energy found at all sixteen tone frequencies. Data transmissions have their pilots on those frequencies and would otherwise now and then pass for one.
 
 Limits of this version:
 
 - A station cannot ask for the turn while the other is sending. It waits for "over" or for an offer.
-- Every data transmission's first part is a full five-second frame, so a message of a few bytes costs about 7 s with its answer.
+- A message too long for a short packet takes a full five-second frame, however little it exceeds one.
 
 ### 14.6 A note on the rules
 
@@ -365,8 +381,6 @@ These describe the reference receiver. Other designs are free to differ.
 - An address in data transmissions. They carry none, so a station in a session acknowledges data from a third station on the same frequency. It cannot be drawn into a session by one, and the byte offsets keep a stranger's data out of its stream only by chance.
 - Refusing a call explicitly. A busy station stays silent.
 - Asking for the turn while the other station is sending.
-- Short data transmissions for short messages.
-- A way to recover from a falsely acknowledged packet without ending the session.
 - Carrier frequency error and sample-rate error. The reference assumes both are zero.
 - Transmit and receive filtering for a real radio's passband.
 - Bandwidths other than 1.9 kHz.
