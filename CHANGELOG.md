@@ -4,6 +4,17 @@ All notable changes to Ratchet are recorded here. The project was called Braza u
 
 ## Unreleased
 
+## 0.5.1 (2026-12-23)
+
+### For a first test on the air
+
+- Radios tuned apart. Two radios are never on exactly the same frequency, and until now the modem assumed they were: 3 Hz of offset made a 30 dB signal read as 7 dB, and 8 Hz left nothing. In a session the receiver now measures the offset of every transmission, up to about 100 Hz either way, and takes it out, along with the shift in timing that an offset gives the preamble. Eighty simulated sessions at random offsets up to 80 Hz took the same time as the same sessions with none. Without call signs nothing changes.
+- `--test`: one command per station for an on-air test. It sends a known file each way, checks what arrives, and leaves a folder with a log of every frame and a recording of what the receiver heard.
+- Programs to download. A workflow builds `ratchet-modem` and `ratchet-channel` for Linux, macOS and Windows when a version is tagged. It has not run yet: this release is its first trial.
+- `docs/testing-on-air.md`, a guide for testers: what to connect, how to set levels, what to run, what to send back.
+- `ratchet-channel --offset HZ` simulates two radios tuned apart.
+- Still true: nothing has been tried with a radio.
+
 ### The room, after 0.5.0
 
 - One run through a laptop's loudspeaker and microphone had the receiver of 0.5.0 slower than the one before it (1,521 against 1,814 bit/s, minutes apart, both losing most first transmissions at the top level). The next run of the same code went through without a single repeat, at 2,309 bit/s. The room varies from run to run by more than the receivers differ.

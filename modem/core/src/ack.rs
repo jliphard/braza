@@ -65,7 +65,7 @@ pub fn modulate(msg: u8) -> Vec<f32> {
 /// Decodes the eight tones. `s` starts at the first tone. Returns None when
 /// the best message does not stand clear of the runner-up.
 pub fn decode(s: &[f32]) -> Option<u8> {
-    decode_with(s, 0.0)
+    decode_with(s, 0.0, 0.0)
 }
 
 /// As `decode`, and also None unless the message's eight tones hold at least a
@@ -76,17 +76,24 @@ pub fn decode(s: &[f32]) -> Option<u8> {
 /// a station may hear data while it waits for an acknowledgement, and where a
 /// false "accepted" would lose bytes. It costs nothing above about -10 dB SNR.
 pub fn decode_strict(s: &[f32]) -> Option<u8> {
-    decode_with(s, 1.0 / 3.0)
+    decode_with(s, 1.0 / 3.0, 0.0)
 }
 
-fn decode_with(s: &[f32], share: f32) -> Option<u8> {
+/// As `decode_strict`, for an acknowledgement that arrives `cfo` Hz above
+/// where it was sent.
+pub fn decode_strict_at(s: &[f32], cfo: f32) -> Option<u8> {
+    decode_with(s, 1.0 / 3.0, cfo)
+}
+
+fn decode_with(s: &[f32], share: f32, cfo: f32) -> Option<u8> {
+    let turn = -2.0 * std::f32::consts::PI * cfo / crate::FS as f32;
     let fft = Fft::new(NFFT);
     let mut e = [[0f32; TONES]; TONE_SYMS];
     let mut x = vec![C::ZERO; NFFT];
     for (i, row) in e.iter_mut().enumerate() {
         let w = &s[i * SYM + NCP - BACKOFF..][..NFFT];
-        for (a, &b) in x.iter_mut().zip(w) {
-            *a = C::new(b, 0.0);
+        for (j, (a, &b)) in x.iter_mut().zip(w).enumerate() {
+            *a = if cfo == 0.0 { C::new(b, 0.0) } else { C::polar(b, turn * j as f32) };
         }
         fft.forward(&mut x);
         for (t, v) in row.iter_mut().enumerate() {

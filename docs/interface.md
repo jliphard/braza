@@ -161,6 +161,7 @@ Call signs must already be in the form `frame::normalize_call` returns when give
 | `--learn-levels` | recv | Also learn a margin for each speed level from its own failures. Helps when part of the band is jammed. | off |
 | `--audio-in NAME`, `--audio-out NAME` | both | Sound devices by name (section 3). Either implies `--audio`. | the defaults |
 | `--list-audio` | | Print the sound devices and exit. | |
+| `--test` | both | An on-air test: with `--mycall`, and `--call` at the station that calls, and no `--role`. Sends a known file each way (6000 bytes from the caller, 2000 back), checks what arrives, and keeps `log.txt`, `heard.wav`, `sent.bin` and `received.bin` in a new folder named for the time and the call sign. See [testing-on-air.md](testing-on-air.md). | off |
 | `--record FILE` | both | Write the audio this station hears to FILE: a WAV file, one channel of 32-bit floats at 8 kHz. A recording made through a microphone holds whatever else was audible. | off |
 | `--replay FILE` | both | Hear such a recording in place of a channel or a sound card. What the station transmits goes nowhere, so this suits a receiver: it decodes the recorded transfer again. | off |
 | `--rigctld HOST:PORT` | both | Key the transmitter through rigctld (section 3.1). | off |
@@ -183,6 +184,7 @@ ratchet-channel [options]
 | `--snr DB` | Signal-to-noise ratio in 3 kHz. | 10 |
 | `--doppler HZ` | Doppler spread; 0 for a steady single path. | 0.5 |
 | `--delay-ms MS` | Delay of the second path. | 1 |
+| `--offset HZ` | How far apart the two radios are tuned. One station hears the other this much too high, the other hears it this much too low. | 0 |
 | `--seed N` | Selects the fading and noise sequences. | 1 |
 | `--realtime` | Run at the speed of real audio. | off |
 | `--quiet` | Print nothing. | off |
@@ -315,8 +317,5 @@ python3 host-example/ratchet_host.py --port 7300 --mycall W6AAA --call K7BBB --s
 
 - Removing the data port of section 4, once the host port has been used by a real host program.
 - Keying by a serial port's RTS or DTR line, which many simple interfaces use. Today that needs rigctld in between.
-- Tolerance of a carrier frequency offset between two radios, which the modem has never had to face.
-
-- Choosing the sound devices by name, so the modem can drive a radio's audio interface or a virtual audio cable.
-- Transmit keying (push-to-talk) for a radio.
+- Frequency offset between two radios is allowed for in sessions only. Without call signs the sender has nothing to measure it on.
 - A control port for status and settings while running.

@@ -1,0 +1,63 @@
+name: release
+
+# Builds the programs for Linux, macOS and Windows when a version tag is
+# pushed, and attaches them to that version's release on GitHub.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            name: linux-x86_64
+          - os: macos-latest
+            name: macos-arm64
+          - os: macos-13
+            name: macos-x86_64
+          - os: windows-latest
+            name: windows-x86_64
+    runs-on: ${{ matrix.os }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sound libraries (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+      - name: Test
+        working-directory: modem
+        run: cargo test --release
+      - name: Build
+        working-directory: modem
+        run: |
+          cargo build --release -p ratchet-modem --features soundcard
+          cargo build --release -p ratchet-channel
+      - name: Package
+        shell: bash
+        run: |
+          dir="ratchet-$TAG-${{ matrix.name }}"
+          mkdir "$dir"
+          ext=""; [ "$RUNNER_OS" = "Windows" ] && ext=".exe"
+          cp "modem/target/release/ratchet-modem$ext" "modem/target/release/ratchet-channel$ext" "$dir/"
+          cp LICENSE docs/testing-on-air.md "$dir/"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            7z a "$dir.zip" "$dir" > /dev/null
+          else
+            zip -qr "$dir.zip" "$dir"
+          fi
+          echo "ASSET=$dir.zip" >> "$GITHUB_ENV"
+      - name: Attach to the release
+        shell: bash
+        run: |
+          # The release may not exist yet if only the tag was pushed.
+          gh release view "$TAG" > /dev/null 2>&1 || gh release create "$TAG" --title "Ratchet ${TAG#v}" --notes-file "docs/releases/$TAG.md" || true
+          gh release upload "$TAG" "$ASSET" --clobber

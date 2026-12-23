@@ -486,3 +486,22 @@ fn the_transmitter_can_be_keyed_ahead_of_every_transmission() {
         assert!(count[0] > 5 && count[1] > 5, "{count:?}");
     }
 }
+
+#[test]
+fn radios_tuned_apart_still_talk() {
+    // Two radios are never on the same frequency. One direction is then
+    // heard too high and the other too low by the same amount.
+    for (hz, snr, doppler) in [(0.0f32, 12.0, 0.5), (7.0, 12.0, 0.5), (-18.0, 12.0, 0.5), (33.0, 6.0, 0.2), (-52.0, 6.0, 1.0), (71.0, 20.0, 0.0), (-90.0, 3.0, 0.5)] {
+        let mut p = Pair::new(snr, doppler, 21);
+        p.to_b.set_offset(hz);
+        p.to_a.set_offset(-hz);
+        p.a = station(Role::Send, "W6AAA", "K7BBB");
+        p.b = station(Role::Recv, "K7BBB", "");
+        let (m1, m2) = (bytes(4000, 7), bytes(1500, 8));
+        p.a.push_data(&m1);
+        p.b.push_data(&m2);
+        p.until(400.0, &format!("both messages at {hz} Hz"), |p| p.got_b.len() == 4000 && p.got_a.len() == 1500);
+        assert!(p.got_b == m1 && p.got_a == m2, "corrupt at {hz} Hz");
+        eprintln!("offset {hz:+5.0} Hz at {snr} dB: both messages in {:.0} s", p.secs());
+    }
+}

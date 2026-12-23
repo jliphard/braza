@@ -7,3 +7,4 @@ target/
 *.received
 host_pb2.py
 *.wav
+ratchet-test-*/

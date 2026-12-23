@@ -24,7 +24,7 @@
 use crate::ack::{self, ACK_LEN};
 use crate::fec::{encode, send_order, viterbi, TAIL};
 use crate::frame::{self, Frame, Header, Kind, Mode, CONTROL_INFO, LEVELS, MAX_TX};
-use crate::ofdm::{payload_bits, Ofdm, HDR_INFO, HDR_SYMS, SYM};
+use crate::ofdm::{payload_bits, Ofdm, HDR_INFO, HDR_SYMS, OFFSET_LEAD, SAMPLES_PER_HZ, SYM};
 use crate::sync::{chirp, Detector, CHIRP_LEN, DETECT};
 use crate::FS;
 use std::collections::VecDeque;
@@ -59,6 +59,10 @@ const MARGIN_MIN: f32 = -8.0;
 const MARGIN_MAX: f32 = 12.0;
 /// Old rule (Policy::Fixed): the step down after a quick success.
 const BACKOFF_DOWN: f32 = 0.25;
+/// Samples waited beyond the end of a transmission before reading it: a
+/// frequency offset moves where its preamble is found, and the true start
+/// may be this much later.
+const SLACK: u64 = 128;
 /// Per-level learning: dB added to a level for a failure its SNR does not
 /// explain, taken back for a success, and faded per transmission received.
 const PENALTY_UP: f32 = 1.0;
@@ -244,6 +248,10 @@ pub struct Station {
     backoff_db: f32,
     /// Extra margin learned for each level, in dB (see `set_level_learning`).
     level_penalty: [f32; LEVELS.len()],
+    /// How far above its true frequency the other station was last heard, in
+    /// Hz, and how many samples late the transmission being read starts.
+    cfo: f32,
+    late: i64,
     learn_levels: bool,
     out: Vec<u8>,
     ended: bool,
@@ -371,6 +379,8 @@ impl Station {
             expected: 0,
             backoff_db: 0.0,
             level_penalty: [0.0; LEVELS.len()],
+            cfo: 0.0,
+            late: 0,
             learn_levels: false,
             out: Vec::new(),
             ended: false,
@@ -680,7 +690,26 @@ impl Station {
 
     /// Decodes the header of a transmission whose symbols begin at `start`.
     fn read_header(&mut self, start: u64) -> Option<Frame> {
-        let soft = self.ofdm.header(self.slice(start, HDR_SYMS * SYM));
+        self.late = 0;
+        self.ofdm.cfo_hz = 0.0;
+        self.ofdm.fine = self.cfg.calls.is_some();
+        if self.cfg.calls.is_some() {
+            // Two radios are never tuned alike. Find by how much this
+            // transmission is off, and where it therefore really starts.
+            let lead = OFFSET_LEAD as u64;
+            if start >= self.rx_base + lead {
+                // In a session the other station's offset is already known
+                // to within a little.
+                let near = self.connected.then_some(self.cfo);
+                let (hz, late) = self.ofdm.offset(self.slice(start - lead, HDR_SYMS * SYM + 2 * OFFSET_LEAD), near);
+                if (start as i64 + late) as u64 + (HDR_SYMS * SYM) as u64 <= self.now {
+                    self.ofdm.cfo_hz = hz;
+                    self.late = late;
+                }
+            }
+        }
+        let begin = (start as i64 + self.late) as u64;
+        let soft = self.ofdm.header(self.slice(begin, HDR_SYMS * SYM));
         // Digital silence decodes to sixteen zero bits, and their checksum is
         // zero too: a valid header for a packet that was never sent. A muted
         // sound device produces exactly this, so it is refused here.
@@ -688,7 +717,13 @@ impl Station {
             return None;
         }
         let bits = viterbi(&soft, HDR_INFO + TAIL);
-        frame::parse_frame(&bits[..HDR_INFO])
+        let frame = frame::parse_frame(&bits[..HDR_INFO]);
+        // The rest of this transmission is read from what the header settled on.
+        self.ofdm.cfo_hz = self.ofdm.cfo_used();
+        if frame.is_some() {
+            self.cfo = self.ofdm.cfo_hz;
+        }
+        frame
     }
 
     /// Looks for a chirp starting no later than `limit`. Returns its first sample.
@@ -834,7 +869,7 @@ impl Station {
 
     /// Decodes the call signs of a control frame whose symbols begin at `start`.
     fn read_control(&mut self, start: u64, kind: Kind) -> Option<(String, String, u32)> {
-        let a = (start - self.rx_base) as usize;
+        let a = (start as i64 + self.late - self.rx_base as i64) as usize;
         let soft = self.ofdm.demodulate(&self.rx[a..a + HDR_SYMS * SYM], HDR_SYMS, 2);
         let order = send_order(CONTROL_INFO + TAIL);
         let mut sum = vec![0f32; order.len()];
@@ -1092,7 +1127,7 @@ impl Station {
                 }
                 SendState::Reply { start, deadline, kind, attempt } => {
                     let len = HDR_SYMS * SYM;
-                    if self.now < start + len as u64 {
+                    if self.now < start + len as u64 + SLACK {
                         return;
                     }
                     let parsed = self.read_header(start);
@@ -1236,7 +1271,7 @@ impl Station {
                 }
                 SendState::Instead { start, deadline, counted } => {
                     let len = HDR_SYMS * SYM;
-                    if self.now < start + len as u64 {
+                    if self.now < start + len as u64 + SLACK {
                         return;
                     }
                     let parsed = self.read_header(start);
@@ -1306,11 +1341,14 @@ impl Station {
                 },
                 SendState::AckTones { start, counted, deadline } => {
                     let len = ack::TONE_SYMS * SYM;
-                    if self.now < start + len as u64 {
+                    if self.now < start + len as u64 + SLACK {
                         return;
                     }
                     let msg = if self.cfg.calls.is_some() {
-                        ack::decode_strict(self.slice(start, len))
+                        // An acknowledgement's preamble sweeps downward, so an
+                        // offset moves it the other way from a data frame's.
+                        let late = -(self.cfo * SAMPLES_PER_HZ).round() as i64;
+                        ack::decode_strict_at(self.slice((start as i64 + late) as u64, len), self.cfo)
                     } else {
                         ack::decode(self.slice(start, len))
                     };
@@ -1529,7 +1567,7 @@ impl Station {
                 },
                 RecvState::Header { start } => {
                     let len = HDR_SYMS * SYM;
-                    if self.now < start + len as u64 {
+                    if self.now < start + len as u64 + SLACK {
                         return;
                     }
                     match self.read_header(start) {
@@ -1576,7 +1614,7 @@ impl Station {
                 RecvState::Payload { start, hdr } => {
                     let nsym = frame::nsym_for(hdr.mode, hdr.txn, hdr.level);
                     let len = nsym * SYM;
-                    if self.now < start + len as u64 {
+                    if self.now < start + len as u64 + SLACK {
                         return;
                     }
                     let (accepted, snr, fresh) = self.receive(start, hdr, nsym);
@@ -1779,7 +1817,7 @@ impl Station {
     fn receive(&mut self, start: u64, hdr: Header, nsym: usize) -> (bool, f32, bool) {
         self.stats.transmissions += 1;
         let bps = frame::spec(hdr.level).bps;
-        let a = (start - self.rx_base) as usize;
+        let a = (start as i64 + self.late - self.rx_base as i64) as usize;
         self.ofdm.arrangement = if hdr.mode == Mode::Chase { hdr.txn as usize } else { 0 };
         let soft = self.ofdm.demodulate(&self.rx[a..a + nsym * SYM], nsym, bps);
         self.ofdm.arrangement = 0;

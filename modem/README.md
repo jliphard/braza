@@ -70,6 +70,8 @@ Each modem prints the input level every five seconds, so silence in the log mean
 
 ## With a radio
 
+[../docs/testing-on-air.md](../docs/testing-on-air.md) is the guide for testers, with programs to download and one command to run. What follows is the longer way round.
+
 Nobody has done this yet. If you have two stations, or a friend with one, this is the measurement the project most lacks, and we would like your logs. Ratchet is an experiment: stay at the radio at both ends, keep to frequencies where your licence allows attended data under 2 kHz wide, and keep clear of the sub-bands used by automatic mail stations.
 
 ```
@@ -86,7 +88,7 @@ target/release/ratchet-modem --role send --mycall W6AAA --call K7BBB --send hell
 
 `--rigctld` keys the transmitter through Hamlib's `rigctld`, which you start yourself for your radio. If your radio keys on VOX, leave it out and add `--vox-tone 100`. Both stations identify in plain text when the session opens and closes and at least every ten minutes. Add `--mode discard` or `--mode chase` at the sender to compare the three ways of repeating on the same path, which is the comparison we are after.
 
-Things we expect to go wrong first: the two radios will be some hertz apart in frequency, which the modem has never had to cope with, and the transmit level needs setting by hand so that the radio's ALC stays idle. Set the radio's own time-out timer as a second guard on the transmitter. Please open an issue with both stations' output, whatever happens.
+The two radios need not be tuned exactly alike: in a session the modem measures how far apart they are, up to about 100 Hz, and allows for it. The transmit level needs setting by hand so that the radio's ALC stays idle. Set the radio's own time-out timer as a second guard on the transmitter. Please open an issue with both stations' output, whatever happens.
 
 Keying is tested against a stand-in for `rigctld` (`python3 ptt_test.py`) and not against a radio.
 

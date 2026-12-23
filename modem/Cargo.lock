@@ -466,18 +466,18 @@ dependencies = [
 
 [[package]]
 name = "ratchet-channel"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "ratchet-core",
 ]
 
 [[package]]
 name = "ratchet-core"
-version = "0.5.0"
+version = "0.5.1"
 
 [[package]]
 name = "ratchet-modem"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "cpal",
  "ratchet-core",

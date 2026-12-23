@@ -20,6 +20,7 @@ struct Args {
     snr: f32,
     doppler: f32,
     delay_ms: f32,
+    offset: f32,
     seed: u64,
     realtime: bool,
     quiet: bool,
@@ -27,11 +28,13 @@ struct Args {
 
 fn usage() -> ! {
     eprintln!(
-        "ratchet-channel [--port 7355] [--snr DB] [--doppler HZ] [--delay-ms MS] [--seed N] [--realtime] [--quiet]\n\
+        "ratchet-channel [--port 7355] [--snr DB] [--doppler HZ] [--delay-ms MS] [--offset HZ] [--seed N] [--realtime] [--quiet]\n\
          \n\
          --snr       signal-to-noise ratio in dB, measured in 3 kHz (default 10)\n\
          --doppler   Doppler spread in Hz; 0 gives a steady single path (default 0.5)\n\
          --delay-ms  delay of the second path in ms (default 1)\n\
+         --offset    how far apart the two radios are tuned, in Hz (default 0); one\n\
+         \x20           station hears the other that much high, the other hears it low\n\
          --seed      chooses the fading and noise sequences (default 1)\n\
          --realtime  run at the speed of real audio instead of as fast as possible"
     );
@@ -44,6 +47,7 @@ fn parse() -> Args {
         snr: 10.0,
         doppler: 0.5,
         delay_ms: 1.0,
+        offset: 0.0,
         seed: 1,
         realtime: false,
         quiet: false,
@@ -56,6 +60,7 @@ fn parse() -> Args {
             "--snr" => a.snr = val().parse().unwrap_or_else(|_| usage()),
             "--doppler" => a.doppler = val().parse().unwrap_or_else(|_| usage()),
             "--delay-ms" => a.delay_ms = val().parse().unwrap_or_else(|_| usage()),
+            "--offset" => a.offset = val().parse().unwrap_or_else(|_| usage()),
             "--seed" => a.seed = val().parse().unwrap_or_else(|_| usage()),
             "--realtime" => a.realtime = true,
             "--quiet" => a.quiet = true,
@@ -117,6 +122,8 @@ fn main() -> std::io::Result<()> {
             a.seed.wrapping_mul(7919) + 2,
         ),
     ];
+    chans[0].set_offset(a.offset);
+    chans[1].set_offset(-a.offset);
     let mut tx = [vec![0f32; BLOCK], vec![0f32; BLOCK]];
     let mut rx = vec![0f32; BLOCK];
     let mut bytes = vec![0u8; BLOCK * 4];

@@ -69,6 +69,18 @@ pub struct Soft {
     pub snr_db: f32,
 }
 
+/// Samples by which a preamble is found early for each Hz the signal sits
+/// too high: the preamble sweeps 1800 Hz in 160 ms, so a shift in frequency
+/// looks like a shift in time. An acknowledgement's sweeps the other way.
+pub const SAMPLES_PER_HZ: f32 = crate::FS as f32 * 0.160 / 1800.0;
+/// Largest offset `offset` looks for, in carrier spacings either side.
+const OFFSET_SPACINGS: i32 = 3;
+/// Samples `offset` needs before the start it is given, and after the end.
+pub const OFFSET_LEAD: usize = 128;
+const LOWPASS_TAPS: usize = 63;
+const LOWPASS_HZ: f32 = 1250.0;
+const BAND_CENTRE_HZ: f32 = 1500.0;
+
 /// Arrangements of payload bits on cells (see `Ofdm::arrangement`).
 pub const ARRANGEMENTS: usize = 4;
 
@@ -154,6 +166,15 @@ pub struct Ofdm {
     /// them, so that bits which sat under a narrow interfering signal the
     /// first time sit elsewhere the next. Everything else uses 0.
     pub arrangement: usize,
+    /// How far, in Hz, the signal about to be read sits above where it was
+    /// sent: two radios are never tuned exactly alike. Set from `offset`.
+    pub cfo_hz: f32,
+    /// Whether to measure what is left of the offset from the pilots of each
+    /// transmission read, and take that out too. `cfo_used` then says what
+    /// the last reading settled on.
+    pub fine: bool,
+    cfo_used: std::cell::Cell<f32>,
+    lowpass: Vec<f32>,
     derot: Vec<C>,
     amp: f32,
 }
@@ -204,6 +225,17 @@ impl Ofdm {
             hdr_mask,
             layouts: HashMap::new(),
             arrangement: 0,
+            cfo_hz: 0.0,
+            fine: false,
+            cfo_used: std::cell::Cell::new(0.0),
+            lowpass: (0..LOWPASS_TAPS)
+                .map(|i| {
+                    let k = i as f32 - (LOWPASS_TAPS / 2) as f32;
+                    let x = 2.0 * LOWPASS_HZ / crate::FS as f32;
+                    let sinc = if k == 0.0 { x } else { (std::f32::consts::PI * x * k).sin() / (std::f32::consts::PI * k) };
+                    sinc * (0.54 + 0.46 * (2.0 * std::f32::consts::PI * k / (LOWPASS_TAPS - 1) as f32).cos())
+                })
+                .collect(),
             derot,
             amp: TX_RMS * (2.0 / NUSED as f32).sqrt(),
         }
@@ -286,14 +318,55 @@ impl Ofdm {
     /// per carrier measured above the band.
     /// `s` starts at the first sample of the first symbol's cyclic prefix.
     fn grid(&self, s: &[f32], nsym: usize) -> (Vec<C>, Vec<f32>) {
+        let first = self.grid_at(s, nsym, self.cfo_hz);
+        self.cfo_used.set(self.cfo_hz);
+        if !self.fine || nsym < 2 {
+            return first;
+        }
+        // What is left of the offset turns every pilot by the same angle from
+        // one symbol to the next. Half a hertz of it would spoil the average
+        // of a pilot over three symbols.
+        let mut turn = C::ZERO;
+        for i in 0..nsym - 1 {
+            for p in 0..NPIL {
+                let a = first.0[i * NUSED + p * PILOT_STEP] * self.pilots[i * NPIL + p].conj();
+                let b = first.0[(i + 1) * NUSED + p * PILOT_STEP] * self.pilots[(i + 1) * NPIL + p].conj();
+                turn += b * a.conj();
+            }
+        }
+        let left = turn.im.atan2(turn.re) / (2.0 * std::f32::consts::PI) * crate::FS as f32 / SYM as f32;
+        if left.abs() < 0.02 {
+            return first;
+        }
+        self.cfo_used.set(self.cfo_hz + left);
+        self.grid_at(s, nsym, self.cfo_hz + left)
+    }
+
+    /// The offset the last reading took out, in Hz.
+    pub fn cfo_used(&self) -> f32 {
+        self.cfo_used.get()
+    }
+
+    /// The carriers of `nsym` symbols, with the signal first moved down by `cfo` Hz.
+    fn grid_at(&self, s: &[f32], nsym: usize, cfo: f32) -> (Vec<C>, Vec<f32>) {
         let norm = 1.0 / (self.amp * NFFT as f32 / 2.0);
+        let turn = -2.0 * std::f32::consts::PI * cfo / crate::FS as f32;
         let mut y = Vec::with_capacity(nsym * NUSED);
         let mut noise = Vec::with_capacity(nsym);
         let mut x = vec![C::ZERO; NFFT];
         for i in 0..nsym {
-            let w = &s[i * SYM + NCP - BACKOFF..][..NFFT];
-            for (a, &b) in x.iter_mut().zip(w) {
-                *a = C::new(b, 0.0);
+            let at = i * SYM + NCP - BACKOFF;
+            let w = &s[at..][..NFFT];
+            if cfo == 0.0 {
+                for (a, &b) in x.iter_mut().zip(w) {
+                    *a = C::new(b, 0.0);
+                }
+            } else {
+                // The same turning phase runs through the whole transmission,
+                // so that a pilot can be compared with the symbol before it.
+                for (j, (a, &b)) in x.iter_mut().zip(w).enumerate() {
+                    *a = C::polar(b, turn * (at + j) as f32);
+                }
             }
             self.fft.forward(&mut x);
             for c in 0..NUSED {
@@ -303,6 +376,88 @@ impl Ofdm {
             noise.push(n / NOISE_BINS.len() as f32);
         }
         (y, noise)
+    }
+
+    /// Measures how far the transmission that starts near `s[OFFSET_LEAD]`
+    /// sits from where it was sent, from its first `HDR_SYMS` symbols.
+    /// Returns the offset in Hz, and how many samples later than
+    /// `s[OFFSET_LEAD]` the transmission really starts, given that its
+    /// preamble swept upward. `s` holds `OFFSET_LEAD` samples either side of
+    /// those symbols.
+    ///
+    /// Each symbol begins with a copy of its own end. Between the copy and
+    /// the original the signal's phase turns by the offset times the time
+    /// between them, which gives the offset up to a whole number of carrier
+    /// spacings, at any timing near the right one. The whole number is the
+    /// one that puts the pilots where pilots belong. Given `near`, an offset
+    /// measured earlier on the same station, it is instead the one closest
+    /// to that: radios drift slowly, and a frame deep in a fade has little
+    /// to say about where its pilots are.
+    pub fn offset(&self, s: &[f32], near: Option<f32>) -> (f32, i64) {
+        assert!(s.len() >= HDR_SYMS * SYM + 2 * OFFSET_LEAD);
+        // The signal as a complex one centred on zero frequency.
+        let w0 = 2.0 * std::f32::consts::PI * BAND_CENTRE_HZ / crate::FS as f32;
+        let mixed: Vec<C> = s.iter().enumerate().map(|(n, &v)| C::polar(v, -w0 * n as f32)).collect();
+        let half = LOWPASS_TAPS / 2;
+        let z: Vec<C> = (0..s.len())
+            .map(|n| {
+                let mut acc = C::ZERO;
+                for (k, h) in self.lowpass.iter().enumerate() {
+                    let i = n + k;
+                    if i >= half && i - half < s.len() {
+                        acc += mixed[i - half].scale(*h);
+                    }
+                }
+                acc
+            })
+            .collect();
+        // The start is only known to within what the offset itself moved it.
+        let reach = (OFFSET_SPACINGS as f32 * 31.25 * SAMPLES_PER_HZ) as i64 + 8;
+        let mut best = (0f32, C::ZERO);
+        let mut d = -reach;
+        while d <= reach {
+            let mut g = C::ZERO;
+            for i in 0..HDR_SYMS {
+                let at = (OFFSET_LEAD as i64 + d) as usize + i * SYM;
+                for n in 4..NCP - 4 {
+                    g += z[at + n + NFFT] * z[at + n].conj();
+                }
+            }
+            if g.norm_sqr() > best.0 {
+                best = (g.norm_sqr(), g);
+            }
+            d += 8;
+        }
+        let spacing = crate::FS as f32 / NFFT as f32;
+        let part = best.1.im.atan2(best.1.re) / (2.0 * std::f32::consts::PI) * spacing;
+        // Which whole number of spacings? Pilots are known, data is not: add
+        // each pilot over three symbols at a time, where the channel holds
+        // still, and see where the sums are large.
+        if let Some(near) = near {
+            let m = ((near - part) / spacing).round().clamp(-OFFSET_SPACINGS as f32, OFFSET_SPACINGS as f32);
+            let hz = part + m * spacing;
+            return (hz, (hz * SAMPLES_PER_HZ).round() as i64);
+        }
+        let mut pick = (f32::MIN, 0f32, 0i64);
+        for m in -OFFSET_SPACINGS..=OFFSET_SPACINGS {
+            let hz = part + m as f32 * spacing;
+            let late = (hz * SAMPLES_PER_HZ).round() as i64;
+            let (y, _) = self.grid_at(&s[(OFFSET_LEAD as i64 + late) as usize..], HDR_SYMS, hz);
+            let mut sum = 0f32;
+            for p in 0..NPIL {
+                for block in 0..HDR_SYMS / 3 {
+                    let mut v = C::ZERO;
+                    for i in 3 * block..3 * block + 3 {
+                        v += y[i * NUSED + p * PILOT_STEP] * self.pilots[i * NPIL + p].conj();
+                    }
+                    sum += v.norm_sqr();
+                }
+            }
+            if sum > pick.0 {
+                pick = (sum, hz, late);
+            }
+        }
+        (pick.1, pick.2)
     }
 
     /// Channel estimate for every carrier of every symbol: pilots averaged over

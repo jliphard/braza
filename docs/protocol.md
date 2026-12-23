@@ -378,6 +378,8 @@ These describe the reference receiver. Other designs are free to differ.
 - SNR is reported as the SNR that would give the same average capacity over all data cells, each at its own carrier's noise, divided by 1.574 to refer it to 3 kHz.
 - Acknowledgement tones are detected by energy alone. The message with the largest total energy over its eight tones wins if it has at least 1.5 times the energy of the runner-up.
 
+- Two radios are never tuned exactly alike, so a transmission arrives some hertz from where it was sent, and one direction is high by what the other is low. In a session the reference receiver measures this on the first 31 symbols of every transmission. Each symbol starts with a copy of its own end: the phase between copy and original, summed over the symbols at several trial timings, gives the offset up to a whole number of carrier spacings. The whole number, from −3 to +3, is the one that puts the pilots where pilots belong, or once a session is open, the one nearest the offset already measured. The preamble sweeps 1800 Hz in 160 ms, so an offset also moves where it is found, by 0.711 samples per hertz, early for a data frame that is high and late for an acknowledgement; the start is corrected by that. What is left of the offset after this, a fraction of a hertz, is measured from the turn of the pilots between one symbol and the next and removed as well. Acknowledgements are read with the offset last measured on the same station.
+
 ## 16. Not yet specified
 
 - An address in data transmissions. They carry none, so a station in a session acknowledges data from a third station on the same frequency. It cannot be drawn into a session by one, and the byte offsets keep a stranger's data out of its stream only by chance.

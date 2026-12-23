@@ -93,6 +93,9 @@ pub struct Watterson {
     fades: Option<(Fade, Fade)>,
     noise: Rng,
     sigma: f32,
+    /// Frequency offset: radians per sample, and the running phase.
+    turn: f32,
+    phase: f32,
 }
 
 impl Watterson {
@@ -132,7 +135,15 @@ impl Watterson {
             }),
             noise: Rng::new(noise_seed),
             sigma: (power * (FS as f32 / 6000.0) / 10f32.powf(snr_db / 10.0)).sqrt(),
+            turn: 0.0,
+            phase: 0.0,
         }
+    }
+
+    /// Shifts everything that passes through by `hz`, as two radios tuned
+    /// that far apart would. Zero, the default, leaves the signal alone.
+    pub fn set_offset(&mut self, hz: f32) {
+        self.turn = 2.0 * std::f32::consts::PI * hz / FS as f32;
     }
 
     pub fn process(&mut self, x: &[f32], y: &mut [f32]) {
@@ -147,6 +158,13 @@ impl Watterson {
                     q += h * self.input[2 * HILBERT_HALF - k];
                 }
             }
+            let (i, q) = if self.turn != 0.0 {
+                self.phase = (self.phase + self.turn) % (2.0 * std::f32::consts::PI);
+                let (sn, cs) = self.phase.sin_cos();
+                (i * cs - q * sn, i * sn + q * cs)
+            } else {
+                (i, q)
+            };
             let old = self.delayed.pop_front().unwrap();
             self.delayed.push_back((i, q));
             let s = match &mut self.fades {

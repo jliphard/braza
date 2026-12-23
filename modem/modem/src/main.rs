@@ -10,6 +10,23 @@ mod host;
 mod hostport;
 mod ptt;
 
+/// A copy of everything printed, when a test run is keeping one.
+static LOG: Mutex<Option<File>> = Mutex::new(None);
+
+/// Prints to standard error, and to the log file if there is one.
+macro_rules! say {
+    ($($arg:tt)*) => {{
+        let line = format!($($arg)*);
+        eprintln!("{line}");
+        if let Ok(mut log) = LOG.lock() {
+            if let Some(f) = log.as_mut() {
+                let _ = writeln!(f, "{line}");
+            }
+        }
+    }};
+}
+
+
 use ratchet_core::frame::{normalize_call, Mode, LEVELS};
 use ratchet_core::link::{Calls, Config, Policy, Role, Station};
 use ratchet_core::{BLOCK, FS};
@@ -50,10 +67,11 @@ struct Args {
     max_seconds: f64,
     station: u8,
     quiet: bool,
+    test: bool,
 }
 
 fn usage() -> ! {
-    eprintln!(
+    say!(
         "ratchet-modem --role send|recv [options]\n\
          ratchet-modem --host-port PORT [options]\n\
          \n\
@@ -66,6 +84,9 @@ fn usage() -> ! {
          --audio-in NAME      use the input device with NAME in its name (implies --audio)\n\
          --audio-out NAME     likewise for the output device\n\
          --list-audio         print the audio devices and exit\n\
+         --test               an on-air test: with --mycall, and --call at the station\n\
+         \x20                    that calls. Sends a known file each way, checks what\n\
+         \x20                    arrives, and keeps a log and a recording in a new folder\n\
          --record FILE        write the audio this station hears to FILE, a WAV file\n\
          --replay FILE        hear such a file in place of a channel or a sound card;\n\
          \x20                    what this station transmits goes nowhere\n\
@@ -134,6 +155,7 @@ fn parse() -> Args {
         max_seconds: f64::INFINITY,
         station: 255,
         quiet: false,
+        test: false,
     };
     let mut role = None;
     let mut it = std::env::args().skip(1);
@@ -180,6 +202,7 @@ fn parse() -> Args {
             "--max-seconds" => a.max_seconds = val().parse().unwrap_or_else(|_| usage()),
             "--station" => a.station = val().parse().unwrap_or_else(|_| usage()),
             "--quiet" => a.quiet = true,
+            "--test" => a.test = true,
             _ => usage(),
         }
     }
@@ -197,6 +220,13 @@ fn parse() -> Args {
             usage();
         }
         return a;
+    }
+    if a.test {
+        // The station that calls sends first; the other listens.
+        if role.is_some() || a.mycall.is_none() || a.send.is_some() || a.text.is_some() || a.recv.is_some() || a.record.is_some() || a.data_port.is_some() {
+            usage();
+        }
+        role = Some(if a.call.is_some() { Role::Send } else { Role::Recv });
     }
     a.role = role.unwrap_or_else(|| usage());
     // A sender needs both call signs or neither; a receiver never calls.
@@ -226,13 +256,13 @@ fn list_audio() -> ! {
             std::process::exit(0);
         }
         Err(e) => {
-            eprintln!("audio: {e}");
+            say!("audio: {e}");
             std::process::exit(1);
         }
     }
     #[cfg(not(feature = "soundcard"))]
     {
-        eprintln!("this build has no sound-card support; rebuild with: cargo build --release --features soundcard");
+        say!("this build has no sound-card support; rebuild with: cargo build --release --features soundcard");
         std::process::exit(2);
     }
 }
@@ -397,12 +427,12 @@ fn open_io(a: &Args) -> std::io::Result<Io> {
         #[cfg(feature = "soundcard")]
         {
             let card = audio::Audio::open(a.audio_in.as_deref(), a.audio_out.as_deref()).map_err(std::io::Error::other)?;
-            eprintln!("audio: {}", card.description);
+            say!("audio: {}", card.description);
             return Ok(Io::Card(card));
         }
         #[cfg(not(feature = "soundcard"))]
         {
-            eprintln!("this build has no sound-card support; rebuild with: cargo build --release --features soundcard");
+            say!("this build has no sound-card support; rebuild with: cargo build --release --features soundcard");
             std::process::exit(2);
         }
     }
@@ -465,13 +495,13 @@ fn run_for_host(a: &Args, mut st: Station, port: u16) -> std::io::Result<()> {
     let mut io = open_io(a)?;
     let mut rx = vec![0f32; BLOCK];
     let mut tx = vec![0f32; BLOCK];
-    eprintln!("modem: waiting for a host program on 127.0.0.1:{port}");
+    say!("modem: waiting for a host program on 127.0.0.1:{port}");
     while io.read(&mut rx) {
         host.before(&mut st);
         st.process(&rx, &mut tx);
         if !a.quiet {
             for line in st.take_log() {
-                eprintln!("modem: {line}");
+                say!("modem: {line}");
             }
         }
         host.after(&mut st);
@@ -485,8 +515,77 @@ fn run_for_host(a: &Args, mut st: Station, port: u16) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Bytes a test sends: the same every time, so that the other station can
+/// check them without having the file.
+const TEST_FROM_CALLER: usize = 6000;
+const TEST_FROM_LISTENER: usize = 2000;
+
+fn test_bytes(from_caller: bool) -> Vec<u8> {
+    let mut r = ratchet_core::rng::Rng::new(if from_caller { 0x7E57_0001 } else { 0x7E57_0002 });
+    (0..if from_caller { TEST_FROM_CALLER } else { TEST_FROM_LISTENER }).map(|_| r.next_u64() as u8).collect()
+}
+
+/// The date and time in UTC, as 20261225-183000, from the system clock.
+fn utc_stamp() -> String {
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let (days, rest) = (secs / 86400, secs % 86400);
+    // Days since 1970 to a calendar date (the usual civil-calendar arithmetic).
+    let z = days as i64 + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z.rem_euclid(146097);
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + if month <= 2 { 1 } else { 0 };
+    format!("{year:04}{month:02}{day:02}-{:02}{:02}{:02}", rest / 3600, rest % 3600 / 60, rest % 60)
+}
+
+/// Sets a test run up: a folder for what it leaves behind, the file to send,
+/// and where to put what arrives and what is heard.
+fn prepare_test(a: &mut Args) -> std::io::Result<String> {
+    let my = a.mycall.clone().unwrap_or_default();
+    let dir = format!("ratchet-test-{}-{}", utc_stamp(), my.replace('/', "-"));
+    std::fs::create_dir_all(&dir)?;
+    *LOG.lock().unwrap() = Some(File::create(format!("{dir}/log.txt"))?);
+    // A test is for reading afterwards: every frame goes in the log.
+    a.quiet = false;
+    let caller = a.role == Role::Send;
+    std::fs::write(format!("{dir}/sent.bin"), test_bytes(caller))?;
+    a.send = Some(format!("{dir}/sent.bin"));
+    a.recv = Some(format!("{dir}/received.bin"));
+    a.record = Some(format!("{dir}/heard.wav"));
+    say!("ratchet-modem {} on {} {}, test as {} ({})", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH, my, if caller { "calling" } else { "listening" });
+    say!("options: {}", std::env::args().skip(1).collect::<Vec<_>>().join(" "));
+    say!("started {} UTC; everything from this run is kept in {dir}/", utc_stamp());
+    Ok(dir)
+}
+
+/// Says how a test went and what to do with what it left.
+fn conclude_test(dir: &str, caller: bool, st: &Station) {
+    let want = test_bytes(!caller);
+    let got = std::fs::read(format!("{dir}/received.bin")).unwrap_or_default();
+    let s = &st.stats;
+    let own = if caller { TEST_FROM_CALLER } else { TEST_FROM_LISTENER } as u64;
+    say!("");
+    if got == want {
+        say!("RECEIVED: all {} bytes from the other station, correct", got.len());
+    } else if want.starts_with(&got) {
+        say!("RECEIVED: {} of {} bytes from the other station, correct as far as they go", got.len(), want.len());
+    } else {
+        say!("RECEIVED: {} bytes that DIFFER from what the other station sent. Please report this.", got.len());
+    }
+    say!("SENT: {} of {} bytes handed to the modem were sent{}", s.sent.min(own), own, if st.finished() { "; the session closed" } else { "; the session did not close" });
+    say!("");
+    say!("Whatever happened, the result is useful. Please send the folder {dir}/ (zip it:");
+    say!("it holds this log and heard.wav, a recording of what your receiver heard) by");
+    say!("opening an issue at https://github.com/jliphard/ratchet-hf/issues");
+}
+
 fn main() -> std::io::Result<()> {
-    let a = parse();
+    let mut a = parse();
+    let test_dir = if a.test { Some(prepare_test(&mut a)?) } else { None };
     let margin = a.margin.unwrap_or(match a.mode {
         Mode::Discard => 2.0,
         Mode::Chase => -2.0,
@@ -569,7 +668,7 @@ fn main() -> std::io::Result<()> {
             level_n += rx.len() as u64;
             if st.seconds() >= level_next {
                 let db = 10.0 * (level_sum / level_n.max(1) as f64 + 1e-12).log10();
-                eprintln!(
+                say!(
                     "{name}: {:8.2}s  input level {:5.1} dB relative to full scale",
                     st.seconds(),
                     db
@@ -593,7 +692,7 @@ fn main() -> std::io::Result<()> {
         }
         if !a.quiet {
             for line in st.take_log() {
-                eprintln!("{name}: {line}");
+                say!("{name}: {line}");
             }
         }
         let data = st.take_data();
@@ -640,7 +739,7 @@ fn main() -> std::io::Result<()> {
     #[cfg(feature = "soundcard")]
     if let Io::Card(card) = &io {
         if card.underruns() > 0 {
-            eprintln!(
+            say!(
                 "{name}: audio output ran dry for {} samples",
                 card.underruns()
             );
@@ -648,7 +747,7 @@ fn main() -> std::io::Result<()> {
     }
     sink.flush()?;
     let s = &st.stats;
-    eprintln!(
+    say!(
         "{name}: {}{} bytes in {:.1} s = {:.0} bit/s; {} packets ({} needed a repeat), {} transmissions, {} missed{}",
         if session { format!("sent {}, received {}, in all ", s.sent, s.received) } else { String::new() },
         s.bytes,
@@ -660,5 +759,9 @@ fn main() -> std::io::Result<()> {
         s.missed,
         if a.role == Role::Send && !st.finished() { " (transfer not finished)" } else { "" }
     );
+    if let Some(dir) = &test_dir {
+        drop(sink);
+        conclude_test(dir, a.role == Role::Send, &st);
+    }
     Ok(())
 }
