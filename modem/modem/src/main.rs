@@ -6,6 +6,8 @@
 
 #[cfg(feature = "soundcard")]
 mod audio;
+mod host;
+mod hostport;
 
 use ratchet_core::frame::{normalize_call, Mode, LEVELS};
 use ratchet_core::link::{Calls, Config, Policy, Role, Station};
@@ -32,6 +34,7 @@ struct Args {
     text: Option<String>,
     recv: Option<String>,
     data_port: Option<u16>,
+    host_port: Option<u16>,
     max_seconds: f64,
     station: u8,
     quiet: bool,
@@ -40,7 +43,12 @@ struct Args {
 fn usage() -> ! {
     eprintln!(
         "ratchet-modem --role send|recv [options]\n\
+         ratchet-modem --host-port PORT [options]\n\
          \n\
+         --host-port PORT     be run by a host program connecting to this local TCP port\n\
+         \x20                    (see docs/host-interface.md); then --role, --call, --send,\n\
+         \x20                    --text, --recv and --data-port do not apply, and --station\n\
+         \x20                    defaults to 0\n\
          --channel HOST:PORT  channel simulator to connect to (default 127.0.0.1:7355)\n\
          --audio              use the default microphone and speaker instead\n\
          \x20                    (needs a build with --features soundcard)\n\
@@ -88,6 +96,7 @@ fn parse() -> Args {
         text: None,
         recv: None,
         data_port: None,
+        host_port: None,
         max_seconds: f64::INFINITY,
         station: 255,
         quiet: false,
@@ -117,11 +126,27 @@ fn parse() -> Args {
             "--text" => a.text = Some(val()),
             "--recv" => a.recv = Some(val()),
             "--data-port" => a.data_port = Some(val().parse().unwrap_or_else(|_| usage())),
+            "--host-port" => a.host_port = Some(val().parse().unwrap_or_else(|_| usage())),
             "--max-seconds" => a.max_seconds = val().parse().unwrap_or_else(|_| usage()),
             "--station" => a.station = val().parse().unwrap_or_else(|_| usage()),
             "--quiet" => a.quiet = true,
             _ => usage(),
         }
+    }
+    if a.host_port.is_some() {
+        // A host program decides what this station does: none of the options
+        // that say so on the command line apply.
+        if role.is_some() || a.call.is_some() || a.send.is_some() || a.text.is_some() || a.recv.is_some() || a.data_port.is_some() {
+            usage();
+        }
+        a.role = Role::Recv;
+        if a.station == 255 {
+            a.station = 0;
+        }
+        if a.station > 1 {
+            usage();
+        }
+        return a;
     }
     a.role = role.unwrap_or_else(|| usage());
     // A sender needs both call signs or neither; a receiver never calls.
@@ -249,6 +274,31 @@ fn data_port(port: u16) -> std::io::Result<(Receiver<Port>, Clients)> {
     Ok((rx, clients))
 }
 
+/// The station does what a host program tells it, until the audio ends.
+fn run_for_host(a: &Args, mut st: Station, port: u16) -> std::io::Result<()> {
+    let mut host = hostport::HostPort::open(port, !a.quiet)?;
+    // Nothing is answered until a host says to listen.
+    st.set_listening(false);
+    let mut io = open_io(a)?;
+    let mut rx = vec![0f32; BLOCK];
+    let mut tx = vec![0f32; BLOCK];
+    eprintln!("modem: waiting for a host program on 127.0.0.1:{port}");
+    while io.read(&mut rx) {
+        host.before(&mut st);
+        st.process(&rx, &mut tx);
+        if !a.quiet {
+            for line in st.take_log() {
+                eprintln!("modem: {line}");
+            }
+        }
+        host.after(&mut st);
+        if st.seconds() > a.max_seconds || !io.write(&tx) {
+            break;
+        }
+    }
+    Ok(())
+}
+
 fn main() -> std::io::Result<()> {
     let a = parse();
     let margin = a.margin.unwrap_or(match a.mode {
@@ -262,12 +312,17 @@ fn main() -> std::io::Result<()> {
         margin_db: margin,
         start_level: a.start_level,
         policy: if a.learn_margin { Policy::Auto } else { Policy::Fixed },
-        calls: a.mycall.clone().map(|my| Calls {
-            my,
-            to: a.call.clone().unwrap_or_default(),
-        }),
+        calls: match (&a.mycall, a.host_port) {
+            (Some(my), _) => Some(Calls { my: my.clone(), to: a.call.clone().unwrap_or_default() }),
+            // For a host program there are always sessions; it names the station later.
+            (None, Some(_)) => Some(Calls { my: String::new(), to: String::new() }),
+            (None, None) => None,
+        },
     });
     let name = if a.role == Role::Send { "send" } else { "recv" };
+    if let Some(port) = a.host_port {
+        return run_for_host(&a, st, port);
+    }
 
     let port = match a.data_port {
         Some(p) => Some(data_port(p)?),

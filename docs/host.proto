@@ -1,4 +1,5 @@
-// Ratchet host interface, version 1. DRAFT: nothing here is implemented yet.
+// Ratchet host interface, version 1. Served by ratchet-modem --host-port.
+// Still open to change: versions of Ratchet below 1.0 promise no compatibility.
 //
 // One connection, one ordered stream of messages in each direction. The host
 // sends ToModem messages; the modem sends FromModem messages. Each message is
@@ -42,14 +43,15 @@ message Configure {
   // This station's call sign: 3 to 10 characters from A-Z, 0-9, '/' and '-'.
   string my_call = 1;
   // Milliseconds between Transmit{on} and the first audio, to let the host
-  // key the transmitter. Default 50.
+  // key the transmitter. Default 50, at most 1000.
   uint32 key_lead_ms = 2;
   // Seconds without hearing the other station before a session is given up.
-  // Default 120.
+  // Default 120; 10 to 3600.
   uint32 link_timeout_s = 3;
 }
 
 // Answer incoming calls addressed to my_call, or stop answering them.
+// A new connection starts with this off.
 message Listen {
   bool enabled = 1;
 }
@@ -57,7 +59,7 @@ message Listen {
 // Call a station. Allowed only when no session is open and none is being set up.
 message Connect {
   string to = 1;
-  // Calls to make before giving up; 0 means the modem's default (10).
+  // Calls to make before giving up; 0 means the modem's default (10). At most 100.
   uint32 tries = 2;
 }
 
@@ -149,11 +151,12 @@ message Connected {
 }
 
 // How far the host's bytes have got in this session. Both counts start at
-// zero when the session opens and never decrease.
+// zero when the session opens. Sent whenever either changes.
 message Progress {
-  // Bytes accepted from the host.
+  // Bytes accepted from the host. Never decreases.
   uint64 accepted = 1;
-  // Of those, bytes the other modem has acknowledged, in order.
+  // Of those, bytes the other modem has acknowledged, in order. Steps back
+  // if the modems find an acknowledgement was false and send bytes again.
   uint64 delivered = 2;
 }
 
@@ -161,19 +164,21 @@ message Progress {
 message Disconnected {
   string peer = 1;
   Reason reason = 2;
-  // Final counts for the session, in bytes.
+  // Final counts for the session, in bytes. `delivered` is what the other
+  // modem confirmed under a checksum; delivered + lost is what was accepted.
   uint64 delivered = 3;
-  // Accepted from the host but not acknowledged by the other modem.
+  // Accepted from the host but not confirmed by the other modem.
   uint64 lost = 4;
   uint64 received = 5;
 
   enum Reason {
-    // The host asked, and everything was delivered.
+    // The host asked. Everything was delivered unless `lost` says otherwise.
     CLOSED_BY_HOST = 0;
     CLOSED_BY_PEER = 1;
     TIMED_OUT = 2;
     // Nobody answered the call. No session was opened.
     NO_ANSWER = 3;
+    // The host sent Abort, in a session or during a call, or its connection closed.
     ABORTED = 4;
   }
 }
@@ -184,18 +189,20 @@ message Transmit {
   bool on = 1;
 }
 
-// Link quality, sent after each frame received while in a session.
+// Link quality, sent after each data transmission received while in a session.
 message Link {
   // Signal-to-noise ratio of the last frame, in dB, in 3 kHz.
   float snr_db = 1;
-  // Speed level of the last frame, 0 (slowest) to 10.
+  // Speed level of the last frame, 0 (slowest) to 10. A short packet reports
+  // the level of the full-length packet it is equivalent to.
   uint32 level = 2;
   // Bytes per second delivered in each direction, averaged over the last minute.
   float send_rate = 3;
   float receive_rate = 4;
 }
 
-// A station identified itself on the frequency, in or out of a session.
+// A control frame was decoded: a call, an answer, a goodbye or an
+// identification, from any station, in or out of a session.
 message Heard {
   string from = 1;
   // The station it addressed, if any.

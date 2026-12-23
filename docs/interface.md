@@ -90,6 +90,8 @@ Unless `--quiet` is given, a modem using `--audio` prints its input level every 
 
 ## 4. Data port
 
+The data port is the older and simpler of two ways for a program to exchange bytes with the modem. The host port of section 5 does everything it does and more, and will replace it.
+
 With `--data-port PORT` a modem listens on 127.0.0.1:PORT for client connections. The port carries raw user bytes with no framing, in one direction only.
 
 Sending modem:
@@ -106,21 +108,35 @@ Receiving modem:
 
 Without `--data-port`, a sending modem takes its data from `--send FILE` or `--text STRING` and a receiving modem writes to `--recv FILE` or to standard output.
 
-## 5. Command line
+## 5. Host port
 
-### 5.1 ratchet-modem
+With `--host-port PORT` the modem does nothing until a host program connects to 127.0.0.1:PORT and tells it what to do: set the call sign, listen, call a station, send bytes, close. Everything travels on that one connection as Protocol Buffers messages, in an order the host can rely on. [host-interface.md](host-interface.md) is the specification and [host.proto](host.proto) the schema.
+
+- The modem serves one host at a time, and any number one after another.
+- The station always works in sessions (protocol section 14). It has no call sign until the host sets one, unless `--mycall` gave it one, and answers no calls until the host says to listen.
+- `--role`, `--call`, `--send`, `--text`, `--recv` and `--data-port` do not apply and are refused. `--mode`, `--margin`, `--learn-margin`, `--start-level`, `--audio`, `--channel` and `--station` work as usual; `--station` defaults to 0.
+- The modem runs until its audio stream closes or `--max-seconds` is reached.
+- With the channel simulator, start `ratchet-channel` with `--realtime`. Otherwise simulated time runs far ahead of the host program: sessions still work, but seconds mean nothing.
+
+`modem/host-example/ratchet_host.py` is an example host, and `modem/run_host.sh` runs two of them against two modems.
+
+## 6. Command line
+
+### 6.1 ratchet-modem
 
 ```
 ratchet-modem --role send|recv [options]
+ratchet-modem --host-port PORT [options]
 ```
 
 Call signs must already be in the form `frame::normalize_call` returns when given to the library; the command line does that for you.
 
 | Option | Applies to | Meaning | Default |
 |---|---|---|---|
-| `--role send\|recv` | both | Which end of the link this station is. Required. | |
+| `--role send\|recv` | both | Which end of the link this station is. Required unless `--host-port` is given. | |
+| `--host-port PORT` | | Be run by a host program (section 5). | off |
 | `--channel HOST:PORT` | both | Channel simulator to connect to. | 127.0.0.1:7355 |
-| `--station N` | both | Station number for the audio stream, 0 or 1. | 0 for send, 1 for recv |
+| `--station N` | both | Station number for the audio stream, 0 or 1. | 0 for send or a host port, 1 for recv |
 | `--mode discard\|chase\|ir` | both | Sender: how repeats are sent. Receiver: only selects the default margin; it follows the mode in each frame header. | ir |
 | `--margin DB` | recv | Safety margin when choosing the next speed level. | +2, −2 or −3 by mode |
 | `--learn-margin` | recv | Start at the margin and adjust it from results (protocol section 13). Meant for channels where measured SNR misleads, such as a room. | off |
@@ -138,7 +154,7 @@ Call signs must already be in the form `frame::normalize_call` returns when give
 
 The sending modem exits when the transfer is complete. The receiving modem exits when its audio stream closes or, with `--audio`, after the linger time.
 
-### 5.2 ratchet-channel
+### 6.2 ratchet-channel
 
 ```
 ratchet-channel [options]
@@ -154,7 +170,7 @@ ratchet-channel [options]
 | `--realtime` | Run at the speed of real audio. | off |
 | `--quiet` | Print nothing. | off |
 
-### 5.3 Output
+### 6.3 Output
 
 Both programs write messages to standard error. Standard output carries only received data.
 
@@ -175,7 +191,7 @@ send: 40000 bytes in 450.7 s = 710 bit/s; 36 packets (30 needed a repeat), 103 t
 
 Exit status is 0 on normal exit, 2 for a bad command line, and non-zero if a file or connection could not be opened.
 
-## 6. Library
+## 7. Library
 
 `ratchet-core` exposes the station as a library for programs that supply their own audio, such as a sound-card front end.
 
@@ -204,12 +220,19 @@ station.process(&heard, &mut to_transmit);
 | `finished()` | Sender: all bytes acknowledged and, with call signs, the session closed or the call failed. Receiver: the final packet has arrived or, with call signs, the session is closed. |
 | `take_events()` | Session events since the last call: `Connected(call)`, `Disconnected(call, reason)`, `CallFailed(call)`. |
 | `connected()` | Whether a session is open. |
+| `call(to, tries)`, `abort()`, `identify()` | Call a station, leave at once, identify now. Each returns false if the station's state does not allow it. |
+| `set_my_call(call)`, `set_listening(on)`, `set_link_timeout(s)`, `set_key_lead(samples)` | Settings a host may change while the station runs. |
+| `state()`, `peer()`, `incoming()` | Idle, calling, connected or closing; the other station; whether it called. |
+| `queued()`, `progress()` | Bytes waiting or in flight; bytes taken and bytes acknowledged in this session. |
+| `take_summary()` | Once after a session: bytes confirmed delivered, lost, and received. |
+| `take_heard()`, `take_link()` | Control frames decoded, and the SNR and level of the last data transmission. |
+| `transmission()` | The first and one-past-last sample of the transmission scheduled or under way, for keying a transmitter. |
 | `take_log()` | Progress lines since the last call. |
 | `stats` | Counters: transmissions, packets, repeats, missed, bytes, and bytes `sent` and `received` separately. |
 
 The station keeps all its timing in samples processed. The caller only has to keep the two audio directions in step: `tx` from one call is transmitted while the `rx` for the next call is being heard.
 
-## 7. Examples
+## 8. Examples
 
 A session between two stations with call signs:
 
@@ -261,9 +284,20 @@ nc 127.0.0.1 7401                      # prints what arrives
 echo "hello over HF" | nc 127.0.0.1 7400
 ```
 
-## 8. Planned
+Two stations run by host programs:
 
-- A host interface for programs such as Winlink clients: one connection carrying typed messages, so that events and data cannot arrive out of order. The design is out for comment in [host-interface.md](host-interface.md), with its schema in [host.proto](host.proto). It will replace the data port of section 4.
+```
+cargo run --release -p ratchet-channel -- --snr 10 --doppler 0.5 --realtime
+cargo run --release -p ratchet-modem   -- --host-port 7300 --station 0
+cargo run --release -p ratchet-modem   -- --host-port 7301 --station 1
+python3 host-example/ratchet_host.py --port 7301 --mycall K7BBB --recv got.txt
+python3 host-example/ratchet_host.py --port 7300 --mycall W6AAA --call K7BBB --send myfile.txt
+```
+
+## 9. Planned
+
+- Removing the data port of section 4, once the host port has been used by a real host program.
+- Keying a transmitter and choosing sound devices, which the modem leaves to others today.
 
 - Choosing the sound devices by name, so the modem can drive a radio's audio interface or a virtual audio cable.
 - Transmit keying (push-to-talk) for a radio.

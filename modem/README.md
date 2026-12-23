@@ -11,6 +11,7 @@ This is a test bed for hybrid ARQ, of our own design. It is not compatible with 
 | `core` | Library: the waveform, the code, framing, the station logic, the channel model and sample-rate conversion. No dependencies. |
 | `modem` | `ratchet-modem`, one station. |
 | `channel` | `ratchet-channel`, the simulated channel that connects two stations. |
+| `host-example` | An example host program in Python, and a test of the host port from outside. |
 
 The three programs exchange audio samples over local network sockets. The channel acts as the clock, so a run is repeatable and ten minutes of radio time take about a second.
 
@@ -96,6 +97,27 @@ send:    44.48s  session with K7BBB over: closed
 Inside a session either station can send. One has the turn at a time; it passes with the last packet of a message, and a station with nothing to say offers it every so often. Give both stations `--send` and `--recv` to see two files cross. A message of up to 364 bytes travels in a quarter-length packet, so short exchanges take about 2.3 s each on a good channel.
 
 Setting up and closing cost about 3 s each. Without call signs the modem behaves as before, which is what `run_link.sh` and every figure in this repository use. Section 14 of the protocol specification has the details.
+
+## Run by a host program
+
+A program such as a Winlink client does not want to start a modem per transfer. With `--host-port` the modem waits for a host program to connect and tell it what to do, over one connection of Protocol Buffers messages. [../docs/host-interface.md](../docs/host-interface.md) is the specification.
+
+```
+pip install grpcio-tools
+./run_host.sh ../README.md ../LICENSE --verbose
+```
+
+That starts the simulated ionosphere in real time, two modems, and two copies of the example host in [`host-example/ratchet_host.py`](host-example/ratchet_host.py). W6AAA calls K7BBB, each sends the other a file, and W6AAA closes. It takes a minute or two, since host programs live in real time and the radio has to as well.
+
+```
+host W6AAA: connected to K7BBB (we called)
+host W6AAA: link 9.6 dB, level 2, sending 92 and receiving 10 bytes/s
+...
+host W6AAA: K7BBB: CLOSED_BY_HOST, delivered 4053, lost 0, received 1622
+both files arrived identical to the originals
+```
+
+`python3 host-example/host_test.py` checks the interface's promises from outside, in about three minutes, or in seconds with `--fast`.
 
 ## What it shows
 

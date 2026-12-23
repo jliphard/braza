@@ -106,6 +106,26 @@ pub struct Calls {
     pub to: String,
 }
 
+/// How a session ended, in bytes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Summary {
+    /// Bytes from this station that the other confirmed having.
+    pub delivered: u64,
+    /// Bytes taken from the host that were never confirmed.
+    pub lost: u64,
+    /// Bytes received from the other station.
+    pub received: u64,
+}
+
+/// What a station is doing, as a host program sees it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum State {
+    Idle,
+    Calling,
+    Connected,
+    Closing,
+}
+
 /// Something that happened to the session.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
@@ -242,6 +262,19 @@ pub struct Station {
     confirmed: u32,
     /// Counts asked for before closing.
     checks: u32,
+    // Set while running, by a host program.
+    listening: bool,
+    id_due: bool,
+    call_tries: u32,
+    link_timeout: u64,
+    key_lead: u64,
+    /// Bytes taken from the host in this session.
+    pushed: u64,
+    /// The other station called us.
+    incoming: bool,
+    summary: Option<Summary>,
+    heard: Vec<(String, String, f32)>,
+    link: Option<(f32, usize)>,
     /// How long a station without the turn waits in silence before taking it.
     silence: u64,
     connected: bool,
@@ -297,6 +330,16 @@ impl Station {
             unconfirmed: VecDeque::new(),
             confirmed: 0,
             checks: 0,
+            listening: true,
+            id_due: false,
+            call_tries: CALL_TRIES,
+            link_timeout: LINK_TIMEOUT,
+            key_lead: 0,
+            pushed: 0,
+            incoming: false,
+            summary: None,
+            heard: Vec::new(),
+            link: None,
             silence: OFFER_MAX + 15 * FS as u64,
             connected: false,
             peer: String::new(),
@@ -326,6 +369,7 @@ impl Station {
     /// Queue bytes for delivery to the other station. Without call signs only
     /// the sender may; in a session either station may, at any time.
     pub fn push_data(&mut self, data: &[u8]) {
+        self.pushed += data.len() as u64;
         self.queue.extend(data.iter().copied());
     }
 
@@ -338,6 +382,168 @@ impl Station {
     /// Receiver: bytes delivered since the last call, in order, without gaps or repeats.
     pub fn take_data(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.out)
+    }
+
+    // ---- Control while running, for a host program. A station used this way
+    // is created with `Role::Recv` and call signs, and stays alive from one
+    // session to the next.
+
+    /// Sets this station's call sign. Returns false, and changes nothing, in
+    /// a session or while calling.
+    pub fn set_my_call(&mut self, my: &str) -> bool {
+        if self.connected || self.calling() {
+            return false;
+        }
+        if let Some(c) = &mut self.cfg.calls {
+            c.my = my.to_string();
+        }
+        true
+    }
+
+    /// Whether to answer calls addressed to this station.
+    pub fn set_listening(&mut self, on: bool) {
+        self.listening = on;
+    }
+
+    pub fn listening(&self) -> bool {
+        self.listening
+    }
+
+    /// Seconds without hearing the other station before a session is given up.
+    pub fn set_link_timeout(&mut self, seconds: u32) {
+        self.link_timeout = seconds.max(10) as u64 * FS as u64;
+    }
+
+    /// Samples between deciding to transmit and the first sample, so that
+    /// whoever keys the transmitter can be told in time.
+    pub fn set_key_lead(&mut self, samples: u64) {
+        self.key_lead = samples;
+    }
+
+    /// Calls a station. Returns false if a session is open or being set up.
+    pub fn call(&mut self, to: &str, tries: u32) -> bool {
+        if self.connected || self.calling() || self.my_call().is_empty() {
+            return false;
+        }
+        if let Some(c) = &mut self.cfg.calls {
+            c.to = to.to_string();
+        }
+        self.queue.clear();
+        self.new_session();
+        self.peer = to.to_string();
+        self.call_tries = if tries == 0 { CALL_TRIES } else { tries };
+        self.cand = None;
+        self.both = None;
+        self.sending = true;
+        self.send = SendState::Control { at: self.now, kind: Kind::Connect, attempt: 0 };
+        true
+    }
+
+    /// Leaves at once: a call in progress is dropped, and a session ends with
+    /// one goodbye and whatever was not delivered lost. Returns false if
+    /// there was nothing to leave.
+    pub fn abort(&mut self) -> bool {
+        if self.calling() {
+            let to = self.peer.clone();
+            self.note(format!("call to {to} dropped"));
+            self.events.push(Event::Disconnected(to, "aborted"));
+            self.summary = Some(Summary::default());
+            self.gone = true;
+            self.send = SendState::Idle { at: self.now };
+            self.listen();
+            return true;
+        }
+        if !self.connected {
+            return false;
+        }
+        self.queue.clear();
+        self.pkt = None;
+        self.closing = Some("aborted");
+        self.cand = None;
+        self.both = None;
+        self.sending = true;
+        // If the other station is about to acknowledge, let it finish first.
+        let at = match self.send {
+            SendState::WaitAck { .. } | SendState::AckTones { .. } => self.now + ACK_TIMEOUT,
+            _ => self.now,
+        };
+        // The goodbye goes out once; no answer is waited for beyond the usual.
+        self.send = SendState::Control { at, kind: Kind::Disconnect, attempt: DISCONNECT_TRIES - 1 };
+        true
+    }
+
+    /// Identifies at the next opportunity in the session. Returns false with no session.
+    pub fn identify(&mut self) -> bool {
+        if !self.connected {
+            return false;
+        }
+        self.id_due = true;
+        self.offer_at = self.now;
+        true
+    }
+
+    pub fn state(&self) -> State {
+        if self.connected {
+            if self.closing.is_some() || self.eof {
+                State::Closing
+            } else {
+                State::Connected
+            }
+        } else if self.calling() {
+            State::Calling
+        } else {
+            State::Idle
+        }
+    }
+
+    /// The other station, while calling or in a session; the last one, otherwise.
+    pub fn peer(&self) -> &str {
+        &self.peer
+    }
+
+    /// In the current or last session, the other station called.
+    pub fn incoming(&self) -> bool {
+        self.incoming
+    }
+
+    /// Bytes waiting to be sent or in flight.
+    pub fn queued(&self) -> usize {
+        self.queue.len() + self.pkt.as_ref().map_or(0, |p| p.data.len())
+    }
+
+    /// In the current session: bytes taken from the host, and bytes of those
+    /// the other station has acknowledged.
+    pub fn progress(&self) -> (u64, u64) {
+        (self.pushed, self.offset as u64)
+    }
+
+    /// How the last session ended, once, after its `Disconnected` or `CallFailed` event.
+    pub fn take_summary(&mut self) -> Option<Summary> {
+        self.summary.take()
+    }
+
+    /// Stations heard identifying since the last call: (from, to, SNR in dB).
+    pub fn take_heard(&mut self) -> Vec<(String, String, f32)> {
+        std::mem::take(&mut self.heard)
+    }
+
+    /// SNR and level of the last data transmission received, once.
+    pub fn take_link(&mut self) -> Option<(f32, usize)> {
+        self.link.take()
+    }
+
+    /// The transmission scheduled or under way: its first sample and the one
+    /// after its last. Samples are counted as `now` counts them, and the
+    /// block `process` has just written begins at sample `now`. `None` once
+    /// the last sample has been written.
+    pub fn transmission(&self) -> Option<(u64, u64)> {
+        let end = self.tx_start + self.tx_wave.len() as u64;
+        (!self.tx_wave.is_empty() && self.now < end).then_some((self.tx_start, end))
+    }
+
+    /// Samples processed so far.
+    pub fn now(&self) -> u64 {
+        self.now
     }
 
     /// For tests: behaves as if an acknowledgement saying "accepted" had just
@@ -575,7 +781,8 @@ impl Station {
         self.recv = RecvState::Listen;
     }
 
-    fn my_call(&self) -> String {
+    /// This station's call sign; empty without one.
+    pub fn my_call(&self) -> String {
         self.cfg.calls.as_ref().map(|c| c.my.clone()).unwrap_or_default()
     }
 
@@ -616,7 +823,52 @@ impl Station {
             sum[order[i % order.len()] as usize] += v;
         }
         let bits = viterbi(&sum, CONTROL_INFO + TAIL);
-        frame::parse_control(&bits[..CONTROL_INFO], kind)
+        let parsed = frame::parse_control(&bits[..CONTROL_INFO], kind);
+        if let Some((to, from, _)) = &parsed {
+            self.heard.push((from.clone(), to.clone(), soft.snr_db));
+        }
+        parsed
+    }
+
+    /// Clears everything that belongs to one session.
+    fn new_session(&mut self) {
+        self.cur = None;
+        self.delivered_pkt = None;
+        self.expected = 0;
+        self.ended = false;
+        self.gone = false;
+        self.turn = false;
+        self.offset = 0;
+        self.confirmed = 0;
+        self.unconfirmed.clear();
+        self.next_pkt = 0;
+        self.pkt = None;
+        self.closing = None;
+        self.eof = false;
+        self.implied = false;
+        self.incoming = false;
+        self.pushed = self.queue.len() as u64;
+        self.level = self.cfg.start_level.min(LEVELS.len() - 1);
+        self.offer_wait = OFFER_FIRST;
+        self.last_heard = self.now;
+    }
+
+    /// When a transmission wanted at `at` may start: not before the
+    /// transmitter has had time to be keyed.
+    fn key_at(&self, at: u64) -> u64 {
+        at.max(self.now + self.key_lead)
+    }
+
+    fn calling(&self) -> bool {
+        self.sending
+            && !self.connected
+            && matches!(
+                self.send,
+                SendState::Control { kind: Kind::Connect, .. }
+                    | SendState::ControlOut { kind: Kind::Connect, .. }
+                    | SendState::WaitReply { kind: Kind::Connect, .. }
+                    | SendState::Reply { kind: Kind::Connect, .. }
+            )
     }
 
     /// The other station reports having `count` of our bytes. An
@@ -663,6 +915,13 @@ impl Station {
             self.connected = false;
             self.turn = false;
             self.gone = true;
+            // The counts with a checksum behind them are the ones to report.
+            let delivered = self.confirmed as u64;
+            self.summary = Some(Summary {
+                delivered,
+                lost: self.pushed.saturating_sub(delivered),
+                received: self.expected as u64,
+            });
             // Whatever was still waiting to be sent belongs to this session only.
             self.pkt = None;
             self.queue.clear();
@@ -680,7 +939,16 @@ impl Station {
         // many of our bytes it has.
         if let Some((_, _, rf, count)) = &reply {
             if self.connected && *rf == self.peer {
-                self.confirm(*count);
+                if self.closing == Some("aborted") {
+                    // Nothing more will be sent, so there is nothing to repair:
+                    // the count is only what to report as delivered. It may
+                    // include a packet whose acknowledgement we did not wait for.
+                    if *count >= self.confirmed && *count as u64 <= self.pushed {
+                        self.confirmed = *count;
+                    }
+                } else {
+                    self.confirm(*count);
+                }
             }
         }
         let reply = reply.map(|(k, t, f, _)| (k, t, f));
@@ -695,18 +963,25 @@ impl Station {
                     self.connected = true;
                     self.peer = to.clone();
                     self.last_heard = self.now;
+                    self.gone = false;
                     self.events.push(Event::Connected(to.clone()));
                     self.note(format!("connected to {to}"));
                     // The caller has the first turn.
                     self.take_turn(at);
                     self.send = SendState::Idle { at };
-                } else if attempt + 1 < CALL_TRIES {
+                } else if attempt + 1 < self.call_tries {
                     self.send = SendState::Control { at, kind: Kind::Connect, attempt: attempt + 1 };
                 } else {
                     self.events.push(Event::CallFailed(to.clone()));
                     self.note(format!("no answer from {to}"));
                     self.gone = true;
-                    self.send = SendState::Done;
+                    self.summary = Some(Summary::default());
+                    if self.cfg.role == Role::Send {
+                        self.send = SendState::Done;
+                    } else {
+                        self.send = SendState::Idle { at };
+                        self.listen();
+                    }
                 }
             }
             Kind::Id => {
@@ -764,7 +1039,7 @@ impl Station {
                         Kind::Disconnect => format!("bye   {to} de {my}"),
                         _ => format!("id    de {my}"),
                     });
-                    self.tx_start = self.now.max(at);
+                    self.tx_start = self.key_at(at);
                     let end = self.tx_start + wave.len() as u64;
                     self.tx_wave = wave;
                     self.last_sent = end;
@@ -833,7 +1108,7 @@ impl Station {
                         return;
                     }
                     if self.cfg.calls.is_some() {
-                        if self.closing.is_none() && self.now > self.last_heard + LINK_TIMEOUT {
+                        if self.closing.is_none() && self.now > self.last_heard + self.link_timeout {
                             self.closing = Some("link timed out");
                         }
                         if self.closing == Some("closed") && self.confirmed < self.offset && self.checks < 3 {
@@ -854,7 +1129,8 @@ impl Station {
                             self.closing = Some("closed");
                             continue;
                         }
-                        if self.now > self.last_id + ID_INTERVAL {
+                        if self.id_due || self.now > self.last_id + ID_INTERVAL {
+                            self.id_due = false;
                             self.send = SendState::Control { at, kind: Kind::Id, attempt: 0 };
                             continue;
                         }
@@ -898,7 +1174,7 @@ impl Station {
                         if hdr.last { ", last" } else { "" }
                     ));
                     self.stats.transmissions += 1;
-                    self.tx_start = self.now.max(at);
+                    self.tx_start = self.key_at(at);
                     let end = self.tx_start + wave.len() as u64;
                     self.tx_wave = wave;
                     self.last_sent = end;
@@ -1183,6 +1459,7 @@ impl Station {
                             let due = self.has_data()
                                 || self.wants_to_close()
                                 || self.closing.is_some()
+                                || self.id_due
                                 || self.now > self.last_id + ID_INTERVAL;
                             if due {
                                 self.sending = true;
@@ -1210,11 +1487,11 @@ impl Station {
                             self.offer_at = self.now;
                             continue;
                         }
-                        if self.connected && self.now > self.last_heard + LINK_TIMEOUT {
+                        if self.connected && self.now > self.last_heard + self.link_timeout {
                             // Nothing for too long: say goodbye once and stop.
                             let (peer, my) = (self.peer.clone(), self.my_call());
                             self.tx_wave = self.control_wave(Kind::Disconnect, &peer, &my);
-                            self.tx_start = self.now;
+                            self.tx_start = self.key_at(self.now);
                             let until = self.now + self.tx_wave.len() as u64;
                             self.hang_up("link timed out");
                             self.closing = None;
@@ -1254,7 +1531,7 @@ impl Station {
                             }
                             if let Some(wave) = reply {
                                 self.tx_wave = wave;
-                                self.tx_start = (start + len as u64 + GAP).max(self.now);
+                                self.tx_start = self.key_at(start + len as u64 + GAP);
                                 let until = self.tx_start + self.tx_wave.len() as u64;
                                 self.scan = until;
                                 self.cand = None;
@@ -1289,7 +1566,7 @@ impl Station {
                         let my = self.my_call();
                         self.note("bytes are missing: telling the other station how many we have".into());
                         self.tx_wave = self.control_wave(Kind::Id, "", &my);
-                        self.tx_start = (start + len as u64 + GAP).max(self.now);
+                        self.tx_start = self.key_at(start + len as u64 + GAP);
                         let until = self.tx_start + self.tx_wave.len() as u64;
                         self.last_id = until;
                         self.free_at = until + GAP;
@@ -1334,12 +1611,13 @@ impl Station {
                     }
                     let level = frame::select(snr, self.margin + self.backoff_db);
                     self.asked = level;
+                    self.link = Some((snr, frame::equiv(hdr.level)));
                     self.note(format!(
                         "recv  packet {:2} level {:2} transmission {}  SNR {:5.1} dB  {}  ask level {}",
                         hdr.pkt, hdr.level, hdr.txn, snr, if accepted { "ok    " } else { "failed" }, level
                     ));
                     self.tx_wave = ack::modulate(ack::message(accepted, level));
-                    self.tx_start = (start + len as u64 + GAP).max(self.now);
+                    self.tx_start = self.key_at(start + len as u64 + GAP);
                     let until = self.tx_start + ACK_LEN as u64;
                     self.free_at = until + GAP;
                     if self.connected && fresh && accepted {
@@ -1395,21 +1673,13 @@ impl Station {
             self.confirm(count);
         }
         match kind {
-            Kind::Connect if to == my && (!self.connected || self.peer == from) => {
+            Kind::Connect
+                if to == my && (self.connected && self.peer == from || !self.connected && self.listening && !self.calling()) =>
+            {
                 if !self.connected {
                     // A new session: start the byte stream afresh.
-                    self.cur = None;
-                    self.delivered_pkt = None;
-                    self.expected = 0;
-                    self.ended = false;
-                    self.gone = false;
-                    self.turn = false;
-                    self.offset = 0;
-                    self.confirmed = 0;
-                    self.unconfirmed.clear();
-                    self.next_pkt = 0;
-                    self.pkt = None;
-                    self.level = self.cfg.start_level.min(LEVELS.len() - 1);
+                    self.new_session();
+                    self.incoming = true;
                     self.connected = true;
                     self.peer = from.clone();
                     self.events.push(Event::Connected(from.clone()));
@@ -1436,6 +1706,12 @@ impl Station {
                 self.closing = None;
                 self.eof = false;
                 self.ended = true;
+                Some(self.control_wave(Kind::Disconnect, &from, &my))
+            }
+            // A station that still believes in a session we have left (it missed
+            // the goodbye) is told again, rather than left to time out.
+            Kind::Id if !self.connected && self.gone && !self.calling() && from == self.peer => {
+                self.note(format!("heard Id from {from}, which is no longer connected: saying goodbye again"));
                 Some(self.control_wave(Kind::Disconnect, &from, &my))
             }
             _ => {

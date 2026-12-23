@@ -318,6 +318,8 @@ A control frame is as robust as the slowest data level, and every station can re
 - A station closes the session when its host has no more to send and everything is delivered. It needs the turn to do so (section 14.5). It transmits Disconnect; the other answers with Disconnect and leaves the session, and answers a repeat too, in case its answer was lost. Anything the other station still had to send is dropped.
 - A station that hears no answer repeats its Disconnect, three times in all, and then treats the session as closed.
 - A station in a session that hears nothing valid from the other for 120 s sends Disconnect once, expects no answer, and leaves.
+- A station whose host tells it to leave at once sends Disconnect once, without waiting for the turn, and leaves when it hears the answer or 1.5 s after its frame ends. If it was waiting for an acknowledgement it first lets 1.5 s pass, so as not to transmit over it.
+- A station that is not in a session and hears Id from the station it was last in a session with answers with Disconnect. That station missed the goodbye, and is told again so that it need not wait out its 120 s.
 
 ### 14.4 Identification and idle links
 

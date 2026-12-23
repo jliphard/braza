@@ -4,6 +4,20 @@ All notable changes to Ratchet are recorded here. The project was called Braza u
 
 ## Unreleased
 
+### Host interface
+
+- The host interface is built. `ratchet-modem --host-port 7300` waits for a host program, which sets the call sign, listens or calls, sends and receives, and closes, all over one connection of Protocol Buffers messages (`docs/host-interface.md`, `docs/host.proto`).
+- The modem encodes and decodes the messages with its own code and still has no dependencies. That code is tested byte for byte against 60 messages written by the standard Protocol Buffers library.
+- An example host in Python, `modem/host-example/ratchet_host.py`, and `modem/run_host.sh`, which runs two of them against two modems and the simulated ionosphere.
+- `modem/host-example/host_test.py` checks the interface's rules from outside on every message: refusals, a full queue, data both ways, `Disconnect` with data still queued, `Abort`, an unanswered call, a host that vanishes. It needs Python and is not part of `cargo test`.
+- A running station takes commands: call, listen or not, abort, identify now, and settings. A station is no longer a caller or a listener for life: the same one can take a call, then make one.
+- A station told to leave at once sends one goodbye, and reports what the other station confirmed.
+- A station that missed the goodbye is told again when it next identifies. In 400 stress exchanges with deaf spells none ended with a station timing out, where ten of 2,200 had before.
+- The key lead: a set time between deciding to transmit and the first sample, 50 ms for a host unless it asks otherwise, so that the host can key a transmitter. Tested at 50 and 300 ms.
+- Changes to the draft: `Progress.delivered` may step back when a false acknowledgement is repaired; `CLOSED_BY_HOST` no longer promises that nothing was lost, the counts say; `Heard` reports every control frame decoded.
+- Not yet tested: the host port with a sound card, any real host program, and keying a real transmitter.
+- The one-way regression grid is still identical in all 84 cases.
+
 ### Short messages and verified delivery
 
 - Short packets. In a session a message of up to 364 bytes goes in a packet a quarter of a frame long. A short exchange takes about 2.3 s per message at 20 and 6 dB and 3.8 s at 0 dB, where it took about 7 s.
@@ -26,10 +40,6 @@ All notable changes to Ratchet are recorded here. The project was called Braza u
 - Digital silence, as from a muted sound device, is no longer read as a valid header.
 - Without call signs nothing changes, on the air or in any figure: the 84 cases of the regression grid are identical.
 - Fourteen tests of sessions and two-way data, among them 60 exchanges with each station deaf at a random moment. One-off runs of 900 such exchanges on steady and fading channels, with deaf spells of up to 20 s, lost no byte and stalled nowhere.
-
-### Design drafts
-
-- A host interface, published for comment before it is built: `docs/host-interface.md` and `docs/host.proto`. One connection, Protocol Buffers messages, and a set of ordering rules that remove the races of two-socket modem interfaces.
 
 ### Known limits
 

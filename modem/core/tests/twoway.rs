@@ -364,3 +364,125 @@ fn a_false_acknowledgement_is_found_out_and_repaired() {
         }
     }
 }
+
+#[test]
+fn a_station_can_be_driven_while_it_runs() {
+    use ratchet_core::link::{State, Summary};
+    // As a host program drives it: both stations start idle, and are told what to do.
+    let mut p = Pair::new(20.0, 0.0, 7);
+    p.a = station(Role::Recv, "W6AAA", "");
+    p.b = station(Role::Recv, "K7BBB", "");
+    p.b.set_listening(false);
+    p.run_for(3.0);
+    assert_eq!((p.a.state(), p.b.state()), (State::Idle, State::Idle));
+    assert!(p.log.is_empty(), "idle stations transmitted: {:?}", p.log);
+
+    // Nobody is listening: the call fails after the tries asked for.
+    assert!(p.a.call("K7BBB", 3));
+    assert_eq!(p.a.state(), State::Calling);
+    assert!(!p.a.call("K7BBB", 3), "a second call was accepted during the first");
+    p.until(30.0, "the call to fail", |p| p.a.state() == State::Idle);
+    assert_eq!(p.ev_a, [Event::CallFailed("K7BBB".into())]);
+    assert_eq!(p.a.take_summary(), Some(Summary::default()));
+    assert_eq!(p.count("call  "), 3);
+
+    // Now it listens.
+    p.b.set_listening(true);
+    assert!(p.a.call("K7BBB", 0));
+    p.until(60.0, "the session", |p| p.a.state() == State::Connected && p.b.state() == State::Connected);
+    assert!(p.b.incoming() && !p.a.incoming());
+    let (m1, m2) = (bytes(900, 1), bytes(400, 2));
+    p.a.push_data(&m1);
+    p.b.push_data(&m2);
+    p.until(120.0, "both messages", |p| p.got_b.len() == 900 && p.got_a.len() == 400);
+    assert_eq!(p.a.progress(), (900, 900));
+    assert!(p.a.take_link().is_some());
+    p.b.close_input();
+    p.until(150.0, "the close", |p| p.a.state() == State::Idle && p.b.state() == State::Idle);
+    assert_eq!(p.b.take_summary(), Some(Summary { delivered: 400, lost: 0, received: 900 }));
+    assert_eq!(p.a.take_summary(), Some(Summary { delivered: 900, lost: 0, received: 400 }));
+    assert!(p.a.take_heard().iter().any(|(from, _, _)| from == "K7BBB"));
+
+    // A second session, the other way round, on the same two stations.
+    let t = p.secs();
+    p.got_a.clear();
+    p.got_b.clear();
+    assert!(p.b.call("W6AAA", 0));
+    p.until(t + 30.0, "the second session", |p| p.a.state() == State::Connected && p.b.state() == State::Connected);
+    assert!(p.a.incoming());
+    let m3 = bytes(5000, 3);
+    p.b.push_data(&m3);
+    p.until(t + 60.0, "some of the data", |p| p.got_a.len() >= 400);
+    // And it is cut short.
+    assert!(p.b.abort());
+    p.until(t + 90.0, "the abort", |p| p.a.state() == State::Idle && p.b.state() == State::Idle);
+    assert_eq!(p.ev_b.last(), Some(&Event::Disconnected("W6AAA".into(), "aborted")));
+    assert_eq!(p.ev_a.last(), Some(&Event::Disconnected("K7BBB".into(), "closed by the other station")));
+    let s = p.b.take_summary().unwrap();
+    assert!(s.lost > 0 && s.delivered + s.lost == 5000, "{s:?}");
+    assert!(m3.starts_with(&p.got_a));
+    assert!(!p.a.abort() && !p.b.identify());
+}
+
+#[test]
+fn the_transmitter_can_be_keyed_ahead_of_every_transmission() {
+    // A host is told to key the transmitter when `transmission()` first says
+    // there is one. With a key lead set, that must be at least the lead
+    // before the first sample, for every kind of frame, and the end it names
+    // must be where the audio ends.
+    for lead in [400u64, 2400] {
+        let mut p = Pair::new(20.0, 0.2, 11);
+        p.a = station(Role::Recv, "W6AAA", "");
+        p.b = station(Role::Recv, "K7BBB", "");
+        p.a.set_key_lead(lead);
+        p.b.set_key_lead(lead);
+        p.run_for(1.0);
+        assert!(p.a.call("K7BBB", 0));
+        let (m1, m2) = (bytes(3000, 5), bytes(700, 6));
+        p.a.push_data(&m1);
+        p.b.push_data(&m2);
+        // For each station: when keying was announced, and the transmissions seen.
+        let mut keyed: [Option<(u64, u64, u64, bool)>; 2] = [None, None];
+        let mut count = [0u32; 2];
+        let mut closed = false;
+        while p.secs() < 200.0 && !(closed && p.a.state() == ratchet_core::link::State::Idle && p.b.state() == ratchet_core::link::State::Idle && keyed == [None, None]) {
+            p.step();
+            if !closed && p.got_b.len() == 3000 && p.got_a.len() == 700 {
+                p.a.close_input();
+                closed = true;
+            }
+            for (i, (st, tx)) in [(&p.a, &p.tx_a), (&p.b, &p.tx_b)].into_iter().enumerate() {
+                // The block just written starts at sample `now`.
+                let block_start = st.now();
+                let loud = tx.iter().position(|v| *v != 0.0).map(|k| block_start + k as u64);
+                match (keyed[i], st.transmission()) {
+                    (None, Some((start, end))) => {
+                        assert!(start >= st.now() + lead, "station {i}: {} samples of warning, not {lead}", start as i64 - st.now() as i64);
+                        assert!(loud.map_or(true, |l| l >= start), "station {i}: audio before the announced start");
+                        keyed[i] = Some((start, end, st.now(), false));
+                    }
+                    (Some((start, end, at, heard)), now) => {
+                        if let Some(l) = loud {
+                            assert!(l >= start && l < end, "station {i}: audio at {l} outside {start}..{end}");
+                            assert!(l >= at + lead, "station {i}: audio {} samples after keying, not {lead}", l - at);
+                            keyed[i] = Some((start, end, at, true));
+                        }
+                        match now {
+                            None => {
+                                assert!(heard || keyed[i].unwrap().3, "station {i}: keyed for nothing");
+                                count[i] += 1;
+                                keyed[i] = None;
+                            }
+                            // One transmission straight after another: the same keying covers it.
+                            Some((s2, e2)) if (s2, e2) != (start, end) => keyed[i] = Some((s2, e2, at, keyed[i].unwrap().3)),
+                            _ => {}
+                        }
+                    }
+                    (None, None) => assert!(loud.is_none(), "station {i}: audio without keying"),
+                }
+            }
+        }
+        assert!(closed && p.got_b == m1 && p.got_a == m2, "lead {lead}: transfer incomplete at {:.0} s", p.secs());
+        assert!(count[0] > 5 && count[1] > 5, "{count:?}");
+    }
+}
