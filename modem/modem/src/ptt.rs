@@ -6,7 +6,6 @@
 //! tone, as soon as a transmission is scheduled, and unkeys a set time after
 //! the last sample has been handed to the sound device.
 
-use ratchet_core::link::Station;
 use ratchet_core::{FS, TX_RMS};
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
@@ -108,12 +107,11 @@ impl Ptt {
         Ok(Ptt { rig, keyed: false, tail: tail_ms as u64 * FS as u64 / 1000, off_at: None, tone, phase: 0.0 })
     }
 
-    /// Call after each `Station::process`, before the block is handed to the
-    /// sound device. `tx` is the block just written; it begins at sample
-    /// `st.now()`.
-    pub fn update(&mut self, st: &Station, tx: &mut [f32]) {
-        let now = st.now();
-        match st.transmission() {
+    /// Call after each block is written, before it is handed to the sound
+    /// device. `tx` is that block; it begins at sample `now`. `transmission`
+    /// is the one scheduled or under way, as `Station::transmission` gives it.
+    pub fn update(&mut self, now: u64, transmission: Option<(u64, u64)>, tx: &mut [f32]) {
+        match transmission {
             Some((start, _)) => {
                 self.off_at = None;
                 if !self.keyed {

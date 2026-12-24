@@ -197,7 +197,7 @@ Every transmission carries a 24-bit header:
 | 6 | Packet number, 0 to 63, increasing by 1 (mod 64) for each new packet |
 | 3 | Transmission number, 0 to 5 |
 | 1 | Last: set on the packet that ends the transfer; in a session, "over" (section 14.5) |
-| 2 | Mode: 0 discard, 1 Chase, 2 incremental redundancy |
+| 2 | Mode: 0 discard, 1 Chase, 2 incremental redundancy, 3 a sounding (section 14.7) |
 | 8 | CRC-8 of the 16 bits above |
 
 The CRC-8 has polynomial x⁸ + x² + x + 1 (0x07), starts at 0, takes bits most significant first, and has no final inversion.
@@ -364,6 +364,23 @@ Limits of this version:
 ### 14.6 A note on the rules
 
 Whether identification in this form satisfies the rules is for the operator to establish with their own administration. The format is public and the call signs are in clear text, which is what such rules usually ask.
+
+### 14.7 Sounding
+
+A sounding is a fixed sequence sent one way, with no session and no answer, so that any receiver's recording of it shows what the path did to known packets. It is sent only on an operator's command and once per command.
+
+The sequence is: an Id control frame; four packets; an Id control frame. Transmissions are 0.6 s apart, and each is keyed and unkeyed like any other. The packets are at levels 2, 4, 7 and 9, in that order, numbered 0 to 3. Each carries as many user bytes as its level holds, at stream offset 0: the low byte of successive 64-bit outputs of the generator of section 3 seeded with 0x5EED50D0 plus the level. Each packet is sent as four transmissions:
+
+| Part | Symbols | Coded bits | Arrangement on cells |
+|---|---|---|---|
+| 0, first | 125 | as transmission 0 of any mode | 0 |
+| 1, top-up | 31 | as transmission 1 of incremental redundancy | 0 |
+| 2, top-up | 62 | as transmission 2 of incremental redundancy | 0 |
+| 3, repeat | 125 | as transmission 1 of Chase | 1 |
+
+The header of each has the packet's level, its number in the packet field, the part in the transmission field, the last-packet bit clear and mode 3. A receiver in or out of a session treats a header with mode 3 as unreadable: it sends nothing and keeps nothing. From start to finish the sequence lasts 70.4 s.
+
+A reader of a recording decodes the first transmission alone (what discarding gets from one try), the repeat alone (its second try), the first and the repeat added (Chase), and the first with one and with both top-ups added (incremental redundancy).
 
 ## 15. Notes for receivers
 

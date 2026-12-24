@@ -4,7 +4,8 @@
 //! `rng`, `cplx`, `fft` (small utilities), `fec` (convolutional code, Viterbi,
 //! checksums), `ofdm` (the data waveform), `sync` (chirp preambles), `ack`
 //! (acknowledgement bursts), `frame` (headers, packets, speed levels),
-//! `channel` (the two-path fading model), `link` (the station logic) and
+//! `channel` (the two-path fading model), `link` (the station logic),
+//! `sound` (a one-way sequence of known frames, and the reading of it) and
 //! `resample` (conversion to and from a sound card's sample rate).
 
 // Style lints left off on purpose: the plain forms compile on older toolchains.
@@ -25,6 +26,7 @@ pub mod link;
 pub mod ofdm;
 pub mod resample;
 pub mod rng;
+pub mod sound;
 pub mod sync;
 
 /// Audio sample rate in Hz. Every interface carries real samples at this rate.

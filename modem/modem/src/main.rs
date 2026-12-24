@@ -29,7 +29,7 @@ macro_rules! say {
 
 use ratchet_core::frame::{normalize_call, Mode, LEVELS};
 use ratchet_core::link::{Calls, Config, Policy, Role, Station};
-use ratchet_core::{BLOCK, FS};
+use ratchet_core::{sound, BLOCK, FS};
 use std::fs::File;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -56,6 +56,8 @@ struct Args {
     recv: Option<String>,
     data_port: Option<u16>,
     host_port: Option<u16>,
+    sound: bool,
+    sound_read: Option<String>,
     record: Option<String>,
     replay: Option<String>,
     audio_in: Option<String>,
@@ -87,9 +89,18 @@ fn usage() -> ! {
          --test               an on-air test: with --mycall, and --call at the station\n\
          \x20                    that calls. Sends a known file each way, checks what\n\
          \x20                    arrives, and keeps a log and a recording in a new folder\n\
+         --sound              send a sounding: with --mycall and the audio and keying\n\
+         \x20                    options, nothing else. Identifies, sends four known\n\
+         \x20                    packets at four speeds with the repeats each way of\n\
+         \x20                    repeating would send, identifies again: 70 seconds,\n\
+         \x20                    one way, nothing answers. Stay at the radio\n\
+         --sound-read FILE    read a recording of a sounding, a WAV file from any\n\
+         \x20                    receiver: says which packets got through and what each\n\
+         \x20                    way of repeating would have delivered\n\
          --record FILE        write the audio this station hears to FILE, a WAV file\n\
-         --replay FILE        hear such a file in place of a channel or a sound card;\n\
-         \x20                    what this station transmits goes nowhere\n\
+         --replay FILE        hear a WAV file in place of a channel or a sound card:\n\
+         \x20                    one made with --record, or by any receiver or program\n\
+         \x20                    (8 kHz or faster). What this station transmits goes nowhere\n\
          --rigctld HOST:PORT  key the transmitter through Hamlib's rigctld\n\
          --ptt-lead-ms MS     key this long before the audio (default 100 with --rigctld)\n\
          --ptt-tail-ms MS     unkey this long after the audio (default 100)\n\
@@ -144,6 +155,8 @@ fn parse() -> Args {
         recv: None,
         data_port: None,
         host_port: None,
+        sound: false,
+        sound_read: None,
         record: None,
         replay: None,
         audio_in: None,
@@ -203,6 +216,8 @@ fn parse() -> Args {
             "--station" => a.station = val().parse().unwrap_or_else(|_| usage()),
             "--quiet" => a.quiet = true,
             "--test" => a.test = true,
+            "--sound" => a.sound = true,
+            "--sound-read" => a.sound_read = Some(val()),
             _ => usage(),
         }
     }
@@ -218,6 +233,18 @@ fn parse() -> Args {
         }
         if a.station > 1 {
             usage();
+        }
+        return a;
+    }
+    if a.sound || a.sound_read.is_some() {
+        // Neither is a station in the usual sense: one only sends a fixed
+        // sequence, the other only reads a file.
+        let other = role.is_some() || a.call.is_some() || a.send.is_some() || a.text.is_some() || a.recv.is_some() || a.record.is_some() || a.replay.is_some() || a.data_port.is_some() || a.test;
+        if other || (a.sound && a.sound_read.is_some()) || (a.sound && a.mycall.is_none()) {
+            usage();
+        }
+        if a.station == 255 {
+            a.station = 0;
         }
         return a;
     }
@@ -284,26 +311,27 @@ extern "C" {
 }
 
 /// Keying, if any was asked for, with the key lead the station needs for it.
-fn open_ptt(a: &Args, st: &mut Station) -> std::io::Result<Option<ptt::Ptt>> {
+/// Opens whatever keys the transmitter. Also returns how many samples ahead
+/// of each transmission it must be keyed.
+fn open_ptt(a: &Args) -> std::io::Result<(Option<ptt::Ptt>, u64)> {
     if a.rigctld.is_none() && a.vox_tone_ms == 0 {
-        return Ok(None);
+        return Ok((None, 0));
     }
     let lead = a.ptt_lead_ms.unwrap_or(if a.rigctld.is_some() { 100 } else { 0 }).max(a.vox_tone_ms);
-    st.set_key_lead(lead as u64 * FS as u64 / 1000);
     let ptt = ptt::Ptt::open(a.rigctld.as_deref(), a.ptt_tail_ms, a.vox_tone_ms > 0)?;
     // Interrupting the program must not leave the transmitter keyed.
     const SIGINT: i32 = 2;
     unsafe {
         signal(SIGINT, on_interrupt);
     }
-    Ok(Some(ptt))
+    Ok((Some(ptt), lead as u64 * FS as u64 / 1000))
 }
 
 /// Where the audio comes from and goes to.
 enum Io {
     Simulator(TcpStream, Vec<u8>),
-    /// A recording made with --record, heard again.
-    Replay(std::io::BufReader<File>),
+    /// A recording heard again: its samples at 8 kHz, and how far in we are.
+    Replay(Vec<f32>, usize),
     #[cfg(feature = "soundcard")]
     Card(audio::Audio),
 }
@@ -321,14 +349,12 @@ impl Io {
                 }
                 true
             }
-            Io::Replay(file) => {
-                let mut bytes = [0u8; 4];
-                for v in rx.iter_mut() {
-                    if file.read_exact(&mut bytes).is_err() {
-                        return false;
-                    }
-                    *v = f32::from_le_bytes(bytes);
+            Io::Replay(samples, at) => {
+                if *at + rx.len() > samples.len() {
+                    return false;
                 }
+                rx.copy_from_slice(&samples[*at..*at + rx.len()]);
+                *at += rx.len();
                 true
             }
             #[cfg(feature = "soundcard")]
@@ -348,7 +374,7 @@ impl Io {
                 }
                 sock.write_all(bytes).is_ok()
             }
-            Io::Replay(_) => true,
+            Io::Replay(..) => true,
             #[cfg(feature = "soundcard")]
             Io::Card(a) => {
                 a.write(tx);
@@ -413,15 +439,71 @@ impl Drop for Recorder {
     }
 }
 
+/// The audio in a WAV file, as the modem wants it: one channel at 8 kHz.
+///
+/// Reads what --record writes and what other receivers and programs write:
+/// 8, 16, 24 or 32-bit whole numbers or 32-bit floating point, any number of
+/// channels (the first is used), at 8 kHz or any higher rate.
+fn wav_samples(b: &[u8]) -> Result<Vec<f32>, String> {
+    if b.len() < 12 || &b[0..4] != b"RIFF" || &b[8..12] != b"WAVE" {
+        return Err("not a WAV file".into());
+    }
+    let u16_at = |i: usize| u16::from_le_bytes([b[i], b[i + 1]]);
+    let u32_at = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
+    let mut fmt = None;
+    let mut at = 12;
+    while at + 8 <= b.len() {
+        let size = u32_at(at + 4) as usize;
+        let body = at + 8;
+        match &b[at..at + 4] {
+            b"fmt " if size >= 16 && body + 16 <= b.len() => {
+                let mut tag = u16_at(body);
+                if tag == 0xFFFE && size >= 26 && body + 26 <= b.len() {
+                    // The extensible form keeps the real format further in.
+                    tag = u16_at(body + 24);
+                }
+                fmt = Some((tag, u16_at(body + 2) as usize, u32_at(body + 4), u16_at(body + 14) as usize));
+            }
+            b"data" => {
+                let (tag, channels, rate, bits) = fmt.ok_or("no format before the audio")?;
+                let width = bits / 8;
+                if channels == 0 || !matches!((tag, bits), (1, 8 | 16 | 24 | 32) | (3, 32)) {
+                    return Err(format!("format {tag} with {bits} bits is not one this reads"));
+                }
+                if rate < FS as u32 {
+                    return Err(format!("{rate} samples a second is too few: 8000 or more is needed"));
+                }
+                // Programs that write as they go can leave the length wrong.
+                let data = &b[body..body.saturating_add(size).min(b.len())];
+                let first: Vec<f32> = data
+                    .chunks_exact(width * channels)
+                    .map(|f| match (tag, bits) {
+                        (3, _) => f32::from_le_bytes([f[0], f[1], f[2], f[3]]),
+                        (_, 8) => (f[0] as f32 - 128.0) / 128.0,
+                        (_, 16) => i16::from_le_bytes([f[0], f[1]]) as f32 / 32768.0,
+                        (_, 24) => (i32::from_le_bytes([0, f[0], f[1], f[2]]) >> 8) as f32 / 8388608.0,
+                        _ => i32::from_le_bytes([f[0], f[1], f[2], f[3]]) as f32 / 2147483648.0,
+                    })
+                    .collect();
+                if rate == FS as u32 {
+                    return Ok(first);
+                }
+                let mut out = Vec::with_capacity(first.len() * FS / rate as usize + 8);
+                ratchet_core::resample::Down::new(rate as f64).push(&first, &mut out);
+                return Ok(out);
+            }
+            _ => {}
+        }
+        at = body.saturating_add(size + (size & 1));
+    }
+    Err("no audio in it".into())
+}
+
 fn open_io(a: &Args) -> std::io::Result<Io> {
     if let Some(path) = &a.replay {
-        let mut file = std::io::BufReader::new(File::open(path)?);
-        let mut header = [0u8; WAV_HEADER];
-        file.read_exact(&mut header)?;
-        if &header[0..4] != b"RIFF" || u16::from_le_bytes([header[20], header[21]]) != 3 || u32::from_le_bytes(header[24..28].try_into().unwrap()) != FS as u32 {
-            return Err(std::io::Error::other(format!("{path} is not a recording made with --record")));
-        }
-        return Ok(Io::Replay(file));
+        let bytes = std::fs::read(path)?;
+        let samples = wav_samples(&bytes).map_err(|why| std::io::Error::other(format!("{path}: {why}")))?;
+        return Ok(Io::Replay(samples, 0));
     }
     if a.audio {
         #[cfg(feature = "soundcard")]
@@ -490,7 +572,8 @@ fn run_for_host(a: &Args, mut st: Station, port: u16) -> std::io::Result<()> {
     let mut host = hostport::HostPort::open(port, !a.quiet)?;
     // Nothing is answered until a host says to listen.
     st.set_listening(false);
-    let mut ptt = open_ptt(a, &mut st)?;
+    let (mut ptt, lead) = open_ptt(a)?;
+    st.set_key_lead(lead);
     host.min_key_lead_ms = if ptt.is_some() { a.ptt_lead_ms.unwrap_or(if a.rigctld.is_some() { 100 } else { 0 }).max(a.vox_tone_ms) } else { 0 };
     let mut io = open_io(a)?;
     let mut rx = vec![0f32; BLOCK];
@@ -506,7 +589,7 @@ fn run_for_host(a: &Args, mut st: Station, port: u16) -> std::io::Result<()> {
         }
         host.after(&mut st);
         if let Some(p) = &mut ptt {
-            p.update(&st, &mut tx);
+            p.update(st.now(), st.transmission(), &mut tx);
         }
         if STOP.load(Ordering::SeqCst) || st.seconds() > a.max_seconds || !io.write(&tx) {
             break;
@@ -584,8 +667,110 @@ fn conclude_test(dir: &str, caller: bool, st: &Station) {
     say!("https://github.com/jliphard/ratchet-hf/issues");
 }
 
+/// Sends the sounding sequence once and stops.
+fn run_sound(a: &Args) -> std::io::Result<()> {
+    let my = a.mycall.clone().unwrap_or_default();
+    let (wave, spans) = sound::transmit(&my);
+    let (mut ptt, key_lead) = open_ptt(a)?;
+    let mut io = open_io(a)?;
+    // Half a second of quiet first, or the key lead if that is longer.
+    let t0 = key_lead.max(FS as u64 / 2);
+    let end = t0 + wave.len() as u64 + FS as u64 / 2;
+    let spans: Vec<(u64, u64)> = spans.iter().map(|&(s, e)| (t0 + s as u64, t0 + e as u64)).collect();
+    let what = sound::sequence();
+    say!("ratchet-modem {} on {} {}, sounding as {}", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH, my);
+    say!("options: {}", std::env::args().skip(1).collect::<Vec<_>>().join(" "));
+    say!("started {} UTC: {} transmissions over {:.0} seconds, one way. Ctrl-C stops and unkeys.", utc_stamp(), spans.len(), wave.len() as f32 / FS as f32);
+    let mut rx = vec![0f32; BLOCK];
+    let mut tx = vec![0f32; BLOCK];
+    let (mut now, mut said) = (0u64, 0usize);
+    while now < end {
+        if STOP.load(Ordering::SeqCst) || !io.read(&mut rx) {
+            say!("sound: stopped before the end");
+            break;
+        }
+        for (k, v) in tx.iter_mut().enumerate() {
+            let t = now + k as u64;
+            *v = if t >= t0 && ((t - t0) as usize) < wave.len() { wave[(t - t0) as usize] } else { 0.0 };
+        }
+        // The transmission under way, or near enough that the key must go down.
+        let current = spans.iter().copied().find(|&(s, e)| now < e && now + key_lead + BLOCK as u64 > s);
+        if let Some(p) = &mut ptt {
+            p.update(now, current, &mut tx);
+        }
+        if said < spans.len() && now + BLOCK as u64 > spans[said].0 {
+            let line = match what[said].0 {
+                sound::Item::Id => format!("identification, {my}"),
+                sound::Item::Data(slot, part) => format!(
+                    "level {:2}, {}",
+                    sound::LEVELS[slot],
+                    ["first transmission", "top-up 1", "top-up 2", "repeat"][part as usize]
+                ),
+            };
+            say!("sound: {:6.2}s  {line}", now as f32 / FS as f32);
+            said += 1;
+        }
+        if !io.write(&tx) {
+            break;
+        }
+        now += BLOCK as u64;
+    }
+    say!("sound: done. A recording of this from any receiver can be read with --sound-read.");
+    Ok(())
+}
+
+/// Reads a recording of a sounding and says what it shows.
+fn sound_read(path: &str) -> std::io::Result<()> {
+    let bytes = std::fs::read(path)?;
+    let samples = wav_samples(&bytes).map_err(|why| std::io::Error::other(format!("{path}: {why}")))?;
+    let r = sound::analyse(&samples);
+    println!("ratchet-modem {}: {path}, {:.1} seconds of audio, {} preambles found", env!("CARGO_PKG_VERSION"), samples.len() as f32 / FS as f32, r.preambles);
+    let heard = r.slots.iter().flat_map(|s| s.parts.iter()).filter(|p| p.found).count();
+    if heard == 0 && r.calls.is_empty() {
+        println!("No sounding was found in this recording.");
+        println!("Check that it covers the transmission, that the receiver was on upper sideband");
+        println!("within 100 Hz of the frequency, and that its filter passes 500 to 2,500 Hz.");
+        return Ok(());
+    }
+    println!("station: {}", if r.calls.is_empty() { "identification not read".to_string() } else { r.calls.join(", ") });
+    if let Some(hz) = r.offset_hz {
+        println!("the signal sat {:+.1} Hz from where it was sent", hz);
+    }
+    println!();
+    println!("What was heard of each transmission (signal-to-noise ratio in dB, in 3 kHz; -- is not heard):");
+    println!("level  needs    first  top-up 1  top-up 2  repeat");
+    for s in &r.slots {
+        let cell = |i: usize| if s.parts[i].found { format!("{:5.1}", s.parts[i].snr_db) } else { "   --".to_string() };
+        println!("{:4}  {:5.1}    {}     {}     {}   {}", s.level, ratchet_core::frame::THRESHOLDS[s.level], cell(0), cell(1), cell(2), cell(3));
+    }
+    println!();
+    println!("Whether each packet decoded:");
+    println!("level  bytes  first alone  with top-up 1  with both top-ups  repeat alone  first and repeat added");
+    let yn = |b: bool| if b { "yes" } else { "no " };
+    for s in &r.slots {
+        println!("{:4}  {:5}      {}           {}              {}              {}                {}", s.level, s.bytes, yn(s.first), yn(s.ir1), yn(s.ir2), yn(s.again), yn(s.chase));
+    }
+    println!();
+    println!("What each way of repeating would have delivered of these four packets:");
+    for (name, t) in [("discard and resend", r.discard), ("Chase combining", r.chase), ("incremental redundancy", r.ir)] {
+        println!("  {name:24} {} of 4 packets, {:4} bytes in {:5.1} s of air time: {:4.0} bit/s", t.packets, t.bytes, t.seconds, t.bit_rate());
+    }
+    println!();
+    println!("Discard and Chase were allowed one repeat of each packet, incremental redundancy two");
+    println!("top-ups. Air time counts the pause and acknowledgement a session spends after each");
+    println!("transmission. A session would also pick its speed from what it measures, which a");
+    println!("sounding does not: this compares the ways of repeating, not the whole modem.");
+    Ok(())
+}
+
 fn main() -> std::io::Result<()> {
     let mut a = parse();
+    if let Some(path) = &a.sound_read {
+        return sound_read(path);
+    }
+    if a.sound {
+        return run_sound(&a);
+    }
     let test_dir = if a.test { Some(prepare_test(&mut a)?) } else { None };
     let margin = a.margin.unwrap_or(match a.mode {
         Mode::Discard => 2.0,
@@ -643,7 +828,8 @@ fn main() -> std::io::Result<()> {
     let mut seen = 0u64;
     let mut closed = false;
 
-    let mut ptt = open_ptt(&a, &mut st)?;
+    let (mut ptt, lead) = open_ptt(&a)?;
+    st.set_key_lead(lead);
     let mut io = open_io(&a)?;
     let mut recorder = match &a.record {
         Some(path) => Some(Recorder::create(path)?),
@@ -689,7 +875,7 @@ fn main() -> std::io::Result<()> {
         }
         st.process(&rx, &mut tx);
         if let Some(p) = &mut ptt {
-            p.update(&st, &mut tx);
+            p.update(st.now(), st.transmission(), &mut tx);
         }
         if !a.quiet {
             for line in st.take_log() {
@@ -765,4 +951,83 @@ fn main() -> std::io::Result<()> {
         conclude_test(dir, a.role == Role::Send, &st);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod wav_tests {
+    use super::wav_samples;
+
+    /// A WAV file holding `frames`, each a group of raw sample bytes.
+    fn wav(tag: u16, channels: u16, rate: u32, bits: u16, extra: &[u8], data: &[u8]) -> Vec<u8> {
+        let mut b = Vec::new();
+        b.extend_from_slice(b"RIFF\0\0\0\0WAVEfmt ");
+        b.extend_from_slice(&16u32.to_le_bytes());
+        b.extend_from_slice(&tag.to_le_bytes());
+        b.extend_from_slice(&channels.to_le_bytes());
+        b.extend_from_slice(&rate.to_le_bytes());
+        b.extend_from_slice(&(rate * (bits as u32 / 8) * channels as u32).to_le_bytes());
+        b.extend_from_slice(&(bits / 8 * channels).to_le_bytes());
+        b.extend_from_slice(&bits.to_le_bytes());
+        b.extend_from_slice(extra);
+        b.extend_from_slice(b"data");
+        b.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        b.extend_from_slice(data);
+        b
+    }
+
+    fn tone(rate: f64, n: usize) -> impl Iterator<Item = f64> {
+        (0..n).map(move |i| 0.5 * (2.0 * std::f64::consts::PI * 1000.0 * i as f64 / rate).sin())
+    }
+
+    /// Strength of a 1 kHz tone in 8 kHz samples, as an amplitude.
+    fn at_1k(x: &[f32]) -> f64 {
+        let (mut re, mut im) = (0.0, 0.0);
+        for (i, v) in x.iter().enumerate() {
+            let ph = 2.0 * std::f64::consts::PI * 1000.0 * i as f64 / 8000.0;
+            re += *v as f64 * ph.cos();
+            im += *v as f64 * ph.sin();
+        }
+        2.0 * (re * re + im * im).sqrt() / x.len() as f64
+    }
+
+    #[test]
+    fn its_own_recordings_come_back_exactly() {
+        let x: Vec<f32> = tone(8000.0, 800).map(|v| v as f32).collect();
+        let data: Vec<u8> = x.iter().flat_map(|v| v.to_le_bytes()).collect();
+        assert_eq!(wav_samples(&wav(3, 1, 8000, 32, &[], &data)).unwrap(), x);
+    }
+
+    #[test]
+    fn a_receiver_s_file_at_another_rate_is_brought_to_8_khz() {
+        // 16-bit at 12 kHz, as a KiwiSDR writes; with a chunk before the audio.
+        let data: Vec<u8> = tone(12000.0, 24000).flat_map(|v| ((v * 32767.0) as i16).to_le_bytes()).collect();
+        let list = b"LIST\x05\0\0\0abcde\0";
+        let x = wav_samples(&wav(1, 1, 12000, 16, list, &data)).unwrap();
+        assert!((x.len() as i64 - 16000).abs() < 8, "{} samples", x.len());
+        let a = at_1k(&x[2000..14000]);
+        assert!((a - 0.5).abs() < 0.01, "tone came back at {a}");
+    }
+
+    #[test]
+    fn two_channels_and_24_bits_are_read() {
+        // The first channel carries the tone and the second a constant.
+        let data: Vec<u8> = tone(48000.0, 96000)
+            .flat_map(|v| {
+                let s = ((v * 8388607.0) as i32).to_le_bytes();
+                [s[0], s[1], s[2], 0, 0, 0x40]
+            })
+            .collect();
+        let x = wav_samples(&wav(1, 2, 48000, 24, &[], &data)).unwrap();
+        assert!((x.len() as i64 - 16000).abs() < 8);
+        let a = at_1k(&x[2000..14000]);
+        assert!((a - 0.5).abs() < 0.01, "tone came back at {a}");
+    }
+
+    #[test]
+    fn what_it_cannot_read_is_refused_with_a_reason() {
+        assert!(wav_samples(b"not a wav file at all").is_err());
+        assert!(wav_samples(&wav(1, 1, 4000, 16, &[], &[0; 64])).unwrap_err().contains("too few"));
+        assert!(wav_samples(&wav(85, 1, 44100, 16, &[], &[0; 64])).unwrap_err().contains("format 85"));
+        assert!(wav_samples(&wav(1, 1, 8000, 16, &[], &[])).unwrap().is_empty());
+    }
 }

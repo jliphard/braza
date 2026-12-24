@@ -2,6 +2,22 @@
 
 All notable changes to Ratchet are recorded here. The project was called Braza up to release 0.3.0, and entries from that time keep the names then in use. Versions below 1.0 make no promise of compatibility: the protocol and the interfaces will change.
 
+## Unreleased
+
+### Sounding: a test that needs one station
+
+- `--sound` sends a fixed sequence, one way, in 70 seconds: an identification, four known packets at levels 2, 4, 7 and 9, and an identification again. Each packet goes out as its first transmission, the two top-ups incremental redundancy would send, and the repeat Chase would send. Nothing answers: the header carries a mark that every station in or out of a session takes for unreadable.
+- `--sound-read FILE` reads any receiver's recording of that sequence and says what was heard of each transmission, which packets decoded from which combinations, and what discarding, Chase and incremental redundancy would each have delivered over that path. One station and a public receiver can now compare the three on a real path.
+- In simulation over twelve fading paths at 4 to 13 dB, 30 of 48 packets decoded by discard and resend, 42 by Chase and 42 by incremental redundancy. Through what a KiwiSDR does to the audio the same recordings gave 29, 41 and 41, and with automatic gain control 29, 40 and 40. Nothing has been tried on the air.
+- It compares the ways of repeating on packets at fixed speeds. A session also chooses its speed, which a sounding does not, so these are not session throughputs.
+- The protocol gains section 14.7 and the meaning of mode 3 in the header. Nothing else about it changes: 0.5.2 stations work with this one, and log a sounding as frames with unreadable headers.
+
+### Hearing your own signal somewhere else
+
+- `--replay` reads any ordinary WAV file, not only the modem's own recordings: 8, 16, 24 or 32-bit whole numbers or 32-bit floating point, one channel or several (the first is used), at 8 kHz or any higher rate. A recording made by another receiver, such as one of the public KiwiSDR receivers, can be decoded directly.
+- Checked in simulation: a recording of ten calls, put through what such a receiver does to audio (12 kHz, 300 to 2,700 Hz, 16 bits, with and without automatic gain control), gave all ten calls back. So did the same audio with the receiver's clock 100 parts in a million fast and slow, which is the first check that a sound card running slightly off speed does no harm. No file from a real receiver has been tried.
+- The tester's guide says how to listen for your own transmission on a distant receiver.
+
 ## 0.5.2 (2026-12-23)
 
 No change to the modem or the protocol: a station running 0.5.2 works with one running 0.5.1. This release brings the downloads up to date with the documents.

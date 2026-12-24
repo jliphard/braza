@@ -120,6 +120,46 @@ For every call that arrives intact the listener prints a line such as `heard Con
 
 An inexpensive software-defined receiver can be tuned wrong by more than the 100 Hz the modem allows for, and the error grows with frequency: one that is 20 parts in a million out is 70 Hz off at 3.5 MHz and 560 Hz off at 28 MHz. Rehearse on a low band, or move the receiver's tuning until the block sits where step 1 says.
 
+### Listening from far away
+
+The same check works with a receiver hundreds of kilometres off, which tells you whether your signal gets anywhere. Many amateurs run KiwiSDR receivers that anyone can tune from a web browser. Pick one in the region you hope to reach, tune it to your frequency on upper sideband, and send its audio to the listening modem through the virtual audio device, exactly as in step 2. Then call a station that does not exist, on the air this time, on a clear frequency and with your own call sign as always. Each `heard Connect` line is a call that crossed that path.
+
+You can also record the receiver's audio as a WAV file and decode it afterwards:
+
+```
+./ratchet-modem --role recv --mycall TEST2 --replay recording.wav
+```
+
+Turn off any audio compression the receiver offers, and widen its filter to pass 500 to 2,500 Hz at least. This tests calls only, which are short and sent at the slowest speed. It does not test data, which needs a second station answering. Nobody has tried it with a real remote receiver yet; in simulation of what such a receiver does to the audio, every call came through.
+
+## Sound the path alone
+
+A sounding is a test of a path that needs no second station. Your station sends a fixed sequence of known packets, one way, and any receiver that can record it tells you how they fared: your own second receiver on the bench, or one of the public KiwiSDR receivers hundreds of kilometres away.
+
+```
+./ratchet-modem --sound --mycall W6AAA --audio-in "USB Audio" --audio-out "USB Audio" --rigctld 127.0.0.1:4532
+```
+
+It identifies, sends four packets at four speeds, and identifies again. Each packet goes out as a session would send it, followed by the extra code bits and the repeat a session would send if it failed. The whole thing takes 70 seconds in eighteen short transmissions, and nothing answers. Start the receiver recording first, stop it afterwards, and read the file:
+
+```
+./ratchet-modem --sound-read recording.wav
+```
+
+The answer is a table: how strong each transmission arrived, which packets decoded at once, which needed the extra bits or the repeat, and what discarding, Chase combining and incremental redundancy would each have delivered over that path in those 70 seconds. One recording of a fading path is one sample, so run it several times, and at different hours.
+
+On the bench, into a dummy load, the signal is strong and all four packets should decode from their first transmission. If the faster ones do not, the transmit level is too high or something in the chain is distorting: this is a stricter check than counting calls, because the fastest packet uses the modulation least tolerant of distortion.
+
+For a recording that reads well:
+
+- Upper sideband, within 100 Hz of your frequency, with the filter passing 500 to 2,500 Hz at least.
+- No audio compression, and a fixed gain in place of automatic gain control if the receiver offers it. In simulation, automatic gain control cost one or two packets in fifty.
+- A WAV file at 8 kHz or any faster rate.
+
+This is a one-way transmission. Stay at the radio, choose a clear frequency, listen first, and run it once at a time. Whether your licence allows a brief one-way transmission for an experiment of this kind is for you to judge; in the United States, read §97.111(b) on one-way transmissions and the definition of a beacon in §97.3 for yourself.
+
+We would like these recordings: email the WAV file to **test.hf.ratchet@proton.me** with the frequency, the time, and where the receiver was.
+
 ## Settings for common radios
 
 Nobody on the project has run Ratchet through any of these radios yet. The settings below come from the makers' manuals and from Hamlib's list of radios, so treat them as a starting point, and tell us what you had to change: a correction to this section is a useful test result.
