@@ -35,31 +35,40 @@ They are suggestions, not channels. Check that your licence and your country's b
 
 Each of you gets a folder named `ratchet-test-…`. Zip it and email it to **test.hf.ratchet@proton.me**, or post it under [test results](https://github.com/jliphard/ratchet-hf/discussions/categories/test-results). That's the whole job, and it counts whether the test worked or not.
 
-No friend with a radio? Find one on the [test partners board](https://github.com/jliphard/ratchet-hf/discussions/categories/test-partners). The program is a download from the [latest release](https://github.com/jliphard/ratchet-hf/releases/latest), and the next section fills in the rest.
+No friend with a radio? Find one on the [test partners board](https://github.com/jliphard/ratchet-hf/discussions/categories/test-partners). The program is a download from the [latest release](https://github.com/jliphard/ratchet-hf/releases/latest), and [Getting set up](#getting-set-up) walks through the rest.
 
-## Help test it on the air
+## Getting set up
 
-If you have an SSB transceiver and a sound interface, you can run the first on-air tests. You need a second station, and you don't need to know one: the [test partners board](https://github.com/jliphard/ratchet-hf/discussions/categories/test-partners) is where testers find each other. Say where you are and when you can be on the air, or answer someone who has. Nothing needs installing:
+This is the longer version of the section above: from nothing to a working station. Allow half an hour the first time.
 
-1. Download the zip for your computer from the [latest release](https://github.com/jliphard/ratchet-hf/releases/latest): Windows, Linux, or Mac.
-2. Agree a time and frequency with the other station, your own or one from the [board](https://github.com/jliphard/ratchet-hf/discussions/categories/test-partners).
-3. Run one command each. At the station that listens:
+**1. Download.** On the [latest release](https://github.com/jliphard/ratchet-hf/releases/latest) page, under Assets, take the zip for your computer and unpack it anywhere. Nothing is installed, and deleting the folder removes everything.
 
-   ```
-   ./ratchet-modem --test --mycall THEIRCALL --audio-in "USB Audio" --audio-out "USB Audio" --vox-tone 100
-   ```
+| Your computer | Zip with this in its name |
+|---|---|
+| Windows | `windows` |
+| Mac with an Apple chip (2020 or later) | `macos-arm64` |
+| Mac with an Intel chip | `macos-x86_64` |
+| Linux | `linux-x86_64` |
 
-   and at the station that calls:
+**2. Let it run.** The programs aren't signed, so your computer will object once. Open a terminal in the unpacked folder (on Windows, type `cmd` in the folder window's address bar).
 
-   ```
-   ./ratchet-modem --test --mycall YOURCALL --call THEIRCALL --audio-in "USB Audio" --audio-out "USB Audio" --vox-tone 100
-   ```
+- On a Mac, run `xattr -d com.apple.quarantine ratchet-modem ratchet-channel`.
+- On Windows, if a SmartScreen warning appears when you first run the program, choose "More info", then "Run anyway".
+- On Linux there is nothing to do.
 
-On Windows, type `ratchet-modem` without the `./`. A known file goes each way and is checked at both ends, in a minute or two on a good path. The two radios don't need to be tuned exactly alike, and both stations identify in plain text.
+**3. Check it starts.** Run `./ratchet-modem --list-audio` (on Windows, `ratchet-modem --list-audio`, without the `./`, here and everywhere else). It lists your sound devices. Find the one that connects to your radio and note a word from its name, such as `CODEC` or `USB PnP`: that word replaces `USB Audio` in the commands.
 
-Each run leaves a folder with a log of every frame and a recording of what your receiver heard. Zip that folder, email it to **test.hf.ratchet@proton.me**, and you have contributed real data, **whether the test worked or not**. A recording of a failure is the most useful thing we could receive, because we can replay it through the receiver until we understand what went wrong.
+**4. Set up the radio.** Put it in its data mode on upper sideband with the widest filter, and decide how it will be keyed. [Settings for common radios](docs/testing-on-air.md#settings-for-common-radios) gives the menu items and the exact commands for five radios; for any other, the [tester's guide](docs/testing-on-air.md) explains what to look for.
 
-[**The tester's guide**](docs/testing-on-air.md) has the details: finding your sound device, keying the radio, setting levels, and what to check if nothing happens. Prefer to report in public? Post under [test results](https://github.com/jliphard/ratchet-hf/discussions/categories/test-results), where others can see what has been tried. Found a fault in the program? [Open an issue](https://github.com/jliphard/ratchet-hf/issues).
+**5. Set the transmit level.** Turn the computer's output down until the radio's ALC meter doesn't move while the modem transmits. This matters more than anything else you can adjust.
+
+**6. Rehearse, if you like.** You can check your whole transmit side alone, into a dummy load, before anyone is waiting for you: see [Rehearse alone](docs/testing-on-air.md#rehearse-alone-into-a-dummy-load).
+
+**7. Run the test** with your partner, using the two commands in "How to help", and send in the folder it makes.
+
+A known file goes each way and is checked at both ends, in a minute or two on a good path. The two radios don't need to be tuned exactly alike, both stations identify in plain text, and Ctrl-C stops the modem and unkeys the transmitter at any time. A recording of a failure is the most useful thing we could receive, because we can replay it through the receiver until we understand what went wrong.
+
+Found a fault in the program itself? [Open an issue](https://github.com/jliphard/ratchet-hf/issues). Prefer to build from source? Install Rust from <https://rustup.rs> and run `cargo build --release -p ratchet-modem --features soundcard` in the `modem` folder.
 
 ## Try it without a radio
 
