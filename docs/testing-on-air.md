@@ -96,6 +96,30 @@ The recording is of your receiver's audio, so it holds whatever else was on the 
 - **"frame detected but header unreadable", again and again.** The signal is arriving but damaged. Lower the transmit level at the other end first.
 - **Frames decode, but the reply never arrives.** The radio is probably slow to return to receive. Send us the folders: the recordings will show it.
 
+## Rehearse alone, into a dummy load
+
+Before you have a partner you can check your whole transmit side: keying, levels and timing. Put a dummy load on the radio, start `rigctld` if you use it, and call a station that does not exist:
+
+```
+./ratchet-modem --test --mycall W6AAA --call TEST9 --audio-in "USB Audio" --audio-out "USB Audio" --rigctld 127.0.0.1:4532
+```
+
+The modem calls ten times, about three seconds apart, and gives up. Watch the radio: it should go to transmit for each call and come straight back, and the ALC meter should stay still.
+
+If you have a second receiver of any kind, you can also decode what you sent. A software-defined receiver works well, because it shows the signal too. Never connect it to the transmitter by cable: what leaks from the dummy load and the coax is plenty at a metre or two, with a few centimetres of wire for an antenna and the receiver's gain low.
+
+1. Tune the receiver to the same frequency, upper sideband, with a filter 3 kHz wide. The transmission should fill 0.6 to 2.4 kHz above the dial frequency as a flat block with clean edges. Shoulders spreading beyond it mean the transmit level is too high: turn it down until they go.
+2. Send the receiver's audio to a second copy of the modem. On one computer that takes a virtual audio device: BlackHole on macOS, VB-Cable on Windows, a PulseAudio or PipeWire loopback on Linux. Choose it as the receiver program's audio output.
+3. In another window, start that second copy as a listener with a call sign that is neither yours nor the one being called, then run the calling command above again:
+
+```
+./ratchet-modem --test --mycall TEST2 --audio-in "BlackHole" --audio-out "Speakers"
+```
+
+For every call that arrives intact the listener prints a line such as `heard Connect from W6AAA to TEST9`. It never answers, because the call is not for it, so nothing is transmitted back. Its output device is therefore never used, but the modem has to be given one: name the computer's own speakers, not the interface to your radio and not the virtual device, so that if it ever did send something you would hear it and nothing else would happen. Ten lines from ten calls means your signal leaves the antenna socket in a state a Ratchet receiver can read. Its input level lines should sit between −40 and −10 dB, as for any receiver.
+
+An inexpensive software-defined receiver can be tuned wrong by more than the 100 Hz the modem allows for, and the error grows with frequency: one that is 20 parts in a million out is 70 Hz off at 3.5 MHz and 560 Hz off at 28 MHz. Rehearse on a low band, or move the receiver's tuning until the block sits where step 1 says.
+
 ## Settings for common radios
 
 Nobody on the project has run Ratchet through any of these radios yet. The settings below come from the makers' manuals and from Hamlib's list of radios, so treat them as a starting point, and tell us what you had to change: a correction to this section is a useful test result.
