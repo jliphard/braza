@@ -2,7 +2,14 @@
 
 All notable changes to Ratchet are recorded here. The project was called Braza up to release 0.3.0, and entries from that time keep the names then in use. Versions below 1.0 make no promise of compatibility: the protocol and the interfaces will change.
 
-## Unreleased
+## 0.5.2 (2026-12-23)
+
+No change to the modem or the protocol: a station running 0.5.2 works with one running 0.5.1. This release brings the downloads up to date with the documents.
+
+### Programs
+
+- When a `--test` run ends, the program now says to email the folder to test.hf.ratchet@proton.me or attach it to an issue. The programs of 0.5.1 named only the issues page.
+- The tester's guide packed with each download is the current one.
 
 ### Documents
 
@@ -12,8 +19,9 @@ All notable changes to Ratchet are recorded here. The project was called Braza u
 - Out-of-date statements about tuning error removed from the report, the protocol and the modem's README.
 - Testers can find each other without anyone in between: a test partners board and a test results board in the repository's Discussions, each with a form, and the README and the guide point to them.
 - The tester's guide has settings for common radios: Icom IC-7300 and IC-705, Yaesu FT-991A, Xiegu G90 and Lab599 TX-500 with a Digirig. They are taken from the makers' manuals and Hamlib's list of radios and none has been tried on the air.
+- The README opens with a short "How to help": two commands, example frequencies for US stations, and where to send the result.
 - The tester's guide says how to rehearse alone into a dummy load, and how to decode your own transmission with a second receiver. The decoding part was checked in simulation: a listener with a different call sign logs each call it hears and stays silent.
-- Test results can be sent by email, to test.hf.ratchet@proton.me. The README, the tester's guide and the message `--test` prints all say so; the programs of 0.5.1 still print only the issues page.
+- Test results can be sent by email, to test.hf.ratchet@proton.me. The README and the tester's guide say so.
 
 ## 0.5.1 (2026-12-23)
 
