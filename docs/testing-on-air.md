@@ -42,6 +42,8 @@ Note a word from the name of the device that connects to your radio, for example
 | Hamlib's `rigctld` is running for your radio | `--rigctld 127.0.0.1:4532` |
 | Something else keys it (a SignaLink's own VOX, for instance) | nothing |
 
+If you have not set your radio up for a data mode before, [settings for common radios](#settings-for-common-radios) at the end of this guide covers the Icom IC-7300 and IC-705, the Yaesu FT-991A, the Xiegu G90 and the Lab599 TX-500.
+
 ## Set levels
 
 Transmit level matters more than anything else you can adjust. Turn the computer's output down until the radio's ALC meter does not move while the modem transmits, then leave it. Driving the ALC distorts the signal, and the faster speeds will not survive it. Receive level is forgiving: the modem prints its input level every five seconds, and anything between −40 and −10 dB is fine.
@@ -93,5 +95,87 @@ The recording is of your receiver's audio, so it holds whatever else was on the 
 - **The radio does not key.** With VOX, raise the output level or the radio's VOX sensitivity a little, or try `--vox-tone 200`. With rigctld, check that `rigctl -m 2 T 1` keys the radio by itself.
 - **"frame detected but header unreadable", again and again.** The signal is arriving but damaged. Lower the transmit level at the other end first.
 - **Frames decode, but the reply never arrives.** The radio is probably slow to return to receive. Send us the folders: the recordings will show it.
+
+## Settings for common radios
+
+Nobody on the project has run Ratchet through any of these radios yet. The settings below come from the makers' manuals and from Hamlib's list of radios, so treat them as a starting point, and tell us what you had to change: a correction to this section is a useful test result.
+
+Every radio needs the same four things. It must be in its data mode on upper sideband, take its transmit audio from the computer and not the microphone, pass 560 to 2,440 Hz in both directions, and key when the modem asks. In the commands, `PORT` is the radio's or interface's serial port: something like `/dev/cu.usbserial-1420` on macOS, `/dev/ttyUSB0` on Linux, `COM5` on Windows. Start `rigctld` in a window of its own, leave it running, and check it before you start the modem: `rigctl -m 2 T 1` should put the radio into transmit and `rigctl -m 2 T 0` should bring it back. Do that into a dummy load.
+
+### Icom IC-7300 and IC-705
+
+One USB cable carries audio and control. Under MENU, SET, Connectors:
+
+| Setting | Value |
+|---|---|
+| DATA MOD | USB (the IC-7300 ships set to ACC) |
+| USB MOD Level | start at 50% |
+| USB SEND | OFF |
+| CI-V USB Port | Unlink from [REMOTE] |
+| CI-V USB Baud Rate | 19200 |
+
+Select USB, then DATA, so the display reads USB-D. In that mode the receive filters are narrow as shipped: hold FILTER and widen FIL1 to 3.0 kHz, or the modem will hear only the middle of the signal.
+
+```
+rigctld -m 3073 -r PORT -s 19200
+./ratchet-modem --test --mycall W6AAA --call K7BBB --audio-in "CODEC" --audio-out "CODEC" --rigctld 127.0.0.1:4532
+```
+
+For the IC-705 use `-m 3085`. It shows the computer two serial ports; the first is the one that takes commands.
+
+Keyed this way in plain USB, without DATA, the radio transmits its microphone and none of the modem's audio. If the far station hears nothing although your radio shows transmit, look at the mode first. Set the level with USB MOD Level and the computer's output together until the ALC meter stays still.
+
+### Yaesu FT-991A
+
+One USB cable here too. Press MODE and choose DATA-USB, so the display shows D-U, and set WIDTH to 3000. In the menu:
+
+| Menu | Value |
+|---|---|
+| 031 CAT RATE | 38400 |
+| 062 DATA MODE | OTHERS (ships as PSK) |
+| 066 DATA LCUT FREQ | OFF |
+| 068 DATA HCUT FREQ | OFF |
+| 070 DATA IN SELECT | REAR |
+| 071 DATA PTT SELECT | DAKY, as shipped |
+| 072 DATA PORT SELECT | USB (ships as DATA, the round socket) |
+
+```
+rigctld -m 1035 -r PORT -s 38400
+./ratchet-modem --test --mycall W6AAA --call K7BBB --audio-in "CODEC" --audio-out "CODEC" --rigctld 127.0.0.1:4532
+```
+
+The radio shows the computer two serial ports. If `rigctl -m 2 T 1` gets no answer, stop `rigctld` and start it on the other one. Set the transmit level with DT GAIN and the computer's output until the ALC meter stays still.
+
+The FT-710 and FTDX10 keep the same choices under RADIO SETTING, MODE PSK/DATA, with different names; their Hamlib numbers are 1049 and 1042. We have not checked their menus item by item.
+
+### Xiegu G90 with a Digirig
+
+The Digirig's audio cable goes to the ACC socket on the back of the radio. Press MODE until the display shows U-D, which also switches the transmit audio to the ACC socket; firmware too old to offer U-D needs updating. In the system menu (hold FUNC), set AUX IN VOLUME and AUX OUT VOLUME near the middle to begin with.
+
+The Digirig keys the radio with a control line of its serial port, so no radio model is needed:
+
+```
+rigctld -m 1 -p PORT -P RTS
+./ratchet-modem --test --mycall W6AAA --call K7BBB --audio-in "USB PnP" --audio-out "USB PnP" --rigctld 127.0.0.1:4532
+```
+
+If the radio goes to transmit the moment some program opens the serial port and stays there, that program has raised the same control line. Close it; only `rigctld` should hold the port.
+
+The G90 levels audio from the ACC socket by itself, so its ALC meter will not tell you when you are overdriving it. Keep the computer's output and AUX IN VOLUME moderate, and if the other station reports "frame detected but header unreadable", turn both down before anything else.
+
+### Lab599 TX-500 and TX-500MP with a Digirig
+
+This is the project's own station, and this entry will be marked as tested once it has been on the air. The Digirig must be the one configured for the TX-500. Select DIG mode, which is upper sideband with the speech processing bypassed. Key it through the Digirig's control line, exactly as for the G90:
+
+```
+rigctld -m 1 -p PORT -P RTS
+./ratchet-modem --test --mycall W6AAA --call K7BBB --audio-in "USB PnP" --audio-out "USB PnP" --rigctld 127.0.0.1:4532
+```
+
+Keying by command also works, with `rigctld -m 2050 -r PORT -s 9600`, but if the radio then sticks in transmit, the control line is the cause: go back to the first form.
+
+### Any other radio
+
+If your radio is not here, the tables above still say what to look for: a data mode, the source of transmit audio, the filter width, and the keying method. `rigctl -l` lists the radios Hamlib knows, with their numbers. When you have it working, send the settings with your test result and we will add them.
 
 Ratchet is an independent project. It is not VARA, does not interoperate with VARA, and is not affiliated with or endorsed by VARA's author.
