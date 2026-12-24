@@ -6,6 +6,37 @@ Ratchet is an experimental data modem for HF radio. When a frame fails to decode
 
 It works in simulation and through a laptop's loudspeaker and microphone. **It has never been tried with a radio.** That is the next experiment, and it needs people with radios.
 
+## How to help
+
+Pick a friend with a radio, and a frequency. Have them run
+
+```
+./ratchet-modem --test --mycall THEIRCALL --audio-in "USB Audio" --audio-out "USB Audio" --vox-tone 100
+```
+
+while you run
+
+```
+./ratchet-modem --test --mycall YOURCALL --call THEIRCALL --audio-in "USB Audio" --audio-out "USB Audio" --vox-tone 100
+```
+
+The two commands need adjusting to your radio and sound interface. [Settings for common radios](docs/testing-on-air.md#settings-for-common-radios) has the menu settings and the exact commands for the Icom IC-7300 and IC-705, the Yaesu FT-991A, the Xiegu G90 and the Lab599 TX-500.
+
+Not sure where to meet? These are places US stations can try, all with the radio's dial on upper sideband. The signal sits 0.6 to 2.4 kHz above the dial frequency.
+
+| Band | Dial frequency | Good for |
+|---|---|---|
+| 80 m | 3.581 MHz | evenings and nights, up to about 500 km |
+| 40 m | 7.110 MHz | evenings, about 500 to 2,500 km; daytime, a few hundred km |
+| 20 m | 14.113 MHz | daytime, about 800 to 4,000 km; stations closer than that usually can't hear each other |
+| 10 m | 28.110 MHz | two stations in the same town, any time |
+
+They are suggestions, not channels. Check that your licence and your country's band plan allow data there, listen before you transmit, and move a few kilohertz if someone is using the spot.
+
+Each of you gets a folder named `ratchet-test-…`. Zip it and email it to **test.hf.ratchet@proton.me**, or post it under [test results](https://github.com/jliphard/ratchet-hf/discussions/categories/test-results). That's the whole job, and it counts whether the test worked or not.
+
+No friend with a radio? Find one on the [test partners board](https://github.com/jliphard/ratchet-hf/discussions/categories/test-partners). The program is a download from the [latest release](https://github.com/jliphard/ratchet-hf/releases/latest), and the next section fills in the rest.
+
 ## Help test it on the air
 
 If you have an SSB transceiver and a sound interface, you can run the first on-air tests. You need a second station, and you don't need to know one: the [test partners board](https://github.com/jliphard/ratchet-hf/discussions/categories/test-partners) is where testers find each other. Say where you are and when you can be on the air, or answer someone who has. Nothing needs installing:
