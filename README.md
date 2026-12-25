@@ -6,6 +6,14 @@ Ratchet is an experimental data modem for HF radio. When a frame fails to decode
 
 It works in simulation and through a laptop's loudspeaker and microphone. **It has never been tried with a radio.** That is the next experiment, and it needs people with radios.
 
+## Borrowed from elsewhere
+
+Few of the ideas in Ratchet are new. What we haven't seen before is all of them together in an open HF modem that anyone can read, run and measure.
+
+- From LoRa, the radio under Meshtastic: the chirp. Every Ratchet transmission opens with a sweep across the whole band, 600 to 2400 Hz in 0.16 s. A fade or an interfering carrier can take out part of a sweep and leave the rest, the receiver learns where the transmission starts to within a millisecond, and a radio tuned 100 Hz off still finds it. Data sweeps upward and acknowledgements sweep downward, so a station knows which it is hearing before it has decoded anything. LoRa builds its whole signal out of chirps. Ratchet uses one to mark the start and then switches to OFDM, because HF has only a few kilohertz to give and spreading would spend them.
+- From mobile phone networks: keeping a failed frame and asking for a little more, which they call hybrid ARQ with incremental redundancy. It is in every LTE and 5G handset.
+- From Meshtastic: a [host interface](docs/host-interface.md) on one connection with typed messages, at the suggestion of the author of the Winlink client Pat.
+
 ## How to help
 
 Pick a friend with a radio, and a frequency. Have them run
@@ -105,14 +113,6 @@ Some of what we learned on the way surprised us:
 - When part of the band is jammed, the fast lightly protected speeds fail where a slower heavily protected one gets through, and a link that picks its speed from one signal-to-noise figure can't know that.
 
 None of this has met the real ionosphere yet. That's why the tests above matter.
-
-## Borrowed from elsewhere
-
-Few of the ideas in Ratchet are new. What we haven't seen before is all of them together in an open HF modem that anyone can read, run and measure.
-
-- From LoRa, the radio under Meshtastic: the chirp. Every Ratchet transmission opens with a sweep across the whole band, 600 to 2400 Hz in 0.16 s. A fade or an interfering carrier can take out part of a sweep and leave the rest, the receiver learns where the transmission starts to within a millisecond, and a radio tuned 100 Hz off still finds it. Data sweeps upward and acknowledgements sweep downward, so a station knows which it is hearing before it has decoded anything. LoRa builds its whole signal out of chirps. Ratchet uses one to mark the start and then switches to OFDM, because HF has only a few kilohertz to give and spreading would spend them.
-- From mobile phone networks: keeping a failed frame and asking for a little more, which they call hybrid ARQ with incremental redundancy. It is in every LTE and 5G handset.
-- From Meshtastic: a [host interface](docs/host-interface.md) on one connection with typed messages, at the suggestion of the author of the Winlink client Pat.
 
 ## Going deeper
 
