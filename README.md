@@ -106,6 +106,14 @@ Some of what we learned on the way surprised us:
 
 None of this has met the real ionosphere yet. That's why the tests above matter.
 
+## Borrowed from elsewhere
+
+Few of the ideas in Ratchet are new. What we haven't seen before is all of them together in an open HF modem that anyone can read, run and measure.
+
+- From LoRa, the radio under Meshtastic: the chirp. Every Ratchet transmission opens with a sweep across the whole band, 600 to 2400 Hz in 0.16 s. A fade or an interfering carrier can take out part of a sweep and leave the rest, the receiver learns where the transmission starts to within a millisecond, and a radio tuned 100 Hz off still finds it. Data sweeps upward and acknowledgements sweep downward, so a station knows which it is hearing before it has decoded anything. LoRa builds its whole signal out of chirps. Ratchet uses one to mark the start and then switches to OFDM, because HF has only a few kilohertz to give and spreading would spend them.
+- From mobile phone networks: keeping a failed frame and asking for a little more, which they call hybrid ARQ with incremental redundancy. It is in every LTE and 5G handset.
+- From Meshtastic: a [host interface](docs/host-interface.md) on one connection with typed messages, at the suggestion of the author of the Winlink client Pat.
+
 ## Going deeper
 
 - [The technical report](docs/report.md): why HF is a hard channel, the timing argument behind the gain, and every table.
