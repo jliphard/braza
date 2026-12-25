@@ -1,8 +1,10 @@
 # Ratchet host interface
 
-**Status: version 1, built and tested against a simulated radio; still open to change.** The modem serves this interface with `--host-port`. It has been run by host programs through the simulated ionosphere only: never through a sound card, and never by a real Winlink client. It is published so that people who write host programs can say what is wrong with it while changing it is still cheap. The schema is [`host.proto`](host.proto). Please open an issue with comments.
+**Status: version 1, built and tested against a simulated radio; still open to change.** The modem serves this interface with `--host-port`. It has been run by host programs through the simulated ionosphere only, never through a sound card. One of those host programs is the Winlink client [Pat](https://github.com/la5nta/pat), on a working branch that uses the Go client in [`host-go`](../host-go), delivering a message between two stations. It is published so that people who write host programs can say what is wrong with it while changing it is still cheap. The schema is [`host.proto`](host.proto). Please open an issue with comments.
 
 To try it, see [Running it](#running-it) below.
+
+The idea is not ours. Martin Hebnes Pedersen (LA5NTA), who wrote Pat, [asked](https://github.com/la5nta/pat/pull/589) for a host interface that carries protobuf messages over a single connection, with Meshtastic's as the example, so that the races between a command socket and a data socket go away. This document is an attempt at what he described.
 
 A host program is whatever uses the modem: a Winlink client, a chat program, a file transfer tool. This document is about how such a program talks to the modem on the same computer.
 
