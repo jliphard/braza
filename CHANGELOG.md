@@ -14,6 +14,9 @@ All notable changes to Ratchet are recorded here. The project was called Braza u
 
 ### Hearing your own signal somewhere else
 
+- `tools/sound-listen` records a sounding on several public KiwiSDR receivers at once, through the KiwiSDR project's own recording program, and reads each recording: one transmission, several paths. With `--survey` it records WWV instead and reports each receiver's tuning error and filter. `docs/receivers.md` lists receivers that have worked.
+- Two real KiwiSDR recordings, of WWV, have been read by the modem without trouble: 16-bit, 12,000 samples a second. One receiver was 0.02 Hz off frequency and the other 0.44 Hz. Neither held a sounding, so reading a real one is still untried.
+
 - `--replay` reads any ordinary WAV file, not only the modem's own recordings: 8, 16, 24 or 32-bit whole numbers or 32-bit floating point, one channel or several (the first is used), at 8 kHz or any higher rate. A recording made by another receiver, such as one of the public KiwiSDR receivers, can be decoded directly.
 - Checked in simulation: a recording of ten calls, put through what such a receiver does to audio (12 kHz, 300 to 2,700 Hz, 16 bits, with and without automatic gain control), gave all ten calls back. So did the same audio with the receiver's clock 100 parts in a million fast and slow, which is the first check that a sound card running slightly off speed does no harm. No file from a real receiver has been tried.
 - The tester's guide says how to listen for your own transmission on a distant receiver.

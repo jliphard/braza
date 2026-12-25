@@ -150,6 +150,18 @@ The answer is a table: how strong each transmission arrived, which packets decod
 
 On the bench, into a dummy load, the signal is strong and all four packets should decode from their first transmission. If the faster ones do not, the transmit level is too high or something in the chain is distorting: this is a stricter check than counting calls, because the fastest packet uses the modulation least tolerant of distortion.
 
+`tools/sound-listen` does the recording for you, on several receivers at once. It needs Python and the KiwiSDR project's recording program (`git clone https://github.com/jks-prv/kiwiclient` next to this repository) and numpy. The easy way is [uv](https://docs.astral.sh/uv/), which fetches numpy by itself. Give the script your dial frequency in kHz:
+
+```
+uv run --script tools/sound-listen 7110
+```
+
+Without uv, install numpy into your Python and run `tools/sound-listen 7110`.
+
+It connects to the receivers listed in [receivers.md](receivers.md), says which are recording, tells you when to transmit, and afterwards prints for each one whether your sounding was heard and what each way of repeating would have delivered. One transmission then gives you several paths. Adding `--survey`, with 4999 or 9999 as the frequency, records WWV instead and reports each receiver's tuning error and filter, which is how to check a new receiver before relying on it.
+
+Many public receivers do not answer or are full. [Receivers that have worked](receivers.md) lists ones we have recorded from, with what each recording showed.
+
 For a recording that reads well:
 
 - Upper sideband, within 100 Hz of your frequency, with the filter passing 500 to 2,500 Hz at least.

@@ -8,3 +8,7 @@ target/
 host_pb2.py
 *.wav
 ratchet-test-*/
+
+# Recordings from receivers, and the KiwiSDR project's client if cloned here
+test_data/
+kiwiclient/

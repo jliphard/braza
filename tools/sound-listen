@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.9"
+# dependencies = ["numpy"]
+# ///
+"""Record a sounding on several KiwiSDR receivers at once and read each recording.
+
+    tools/sound-listen 7110                       receivers from docs/receivers.md
+    tools/sound-listen 7110 host:8073 other:8073  these receivers
+    tools/sound-listen --survey 9999              no sounding: record WWV and measure each receiver
+
+It connects to every receiver, says which ones are recording, tells you when
+to transmit (ratchet-modem --sound in another window), waits, disconnects, and
+runs ratchet-modem --sound-read on each file. The recordings and the full
+reading of each are kept; a summary is printed.
+
+It needs kiwiclient, the KiwiSDR project's own recording program:
+
+    git clone https://github.com/jks-prv/kiwiclient
+
+and numpy. With uv installed nothing else is needed: run this as
+
+    uv run --script tools/sound-listen 7110
+
+and uv fetches numpy by itself. Otherwise install numpy into the Python you
+run it with (pip3 install numpy, in a virtual environment where the system
+asks for one).
+
+Put the clone next to this repository or in it, or say where it is with
+--kiwiclient or the KIWICLIENT environment variable.
+
+These receivers belong to the people who run them. This connects a few
+seconds before the transmission and leaves straight after; keep it that way.
+"""
+
+import argparse
+import datetime
+import os
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+SOUNDING = 71          # seconds a sounding lasts, rounded up
+SETTLE = 12            # seconds allowed for the receivers to answer
+
+
+def find_kiwirecorder(given):
+    places = [given, os.environ.get("KIWICLIENT"), os.path.join(REPO, "kiwiclient"),
+              os.path.join(os.path.dirname(REPO), "kiwiclient"), os.path.expanduser("~/kiwiclient")]
+    for p in places:
+        if p and os.path.isfile(os.path.join(p, "kiwirecorder.py")):
+            return os.path.join(p, "kiwirecorder.py")
+    sys.exit("kiwiclient was not found. Get it with\n"
+             "    git clone https://github.com/jks-prv/kiwiclient\n"
+             "next to this repository, or say where it is with --kiwiclient.")
+
+
+def find_modem(given):
+    places = [given, os.path.join(REPO, "modem", "target", "release", "ratchet-modem"),
+              os.path.join(os.getcwd(), "ratchet-modem"), shutil.which("ratchet-modem")]
+    for p in places:
+        if p and os.path.isfile(p):
+            return p
+    sys.exit("ratchet-modem was not found. Build it (cargo build --release -p ratchet-modem in modem/)\n"
+             "or say where it is with --modem.")
+
+
+def listed_receivers():
+    """The addresses in the table of docs/receivers.md."""
+    path = os.path.join(REPO, "docs", "receivers.md")
+    try:
+        text = open(path, encoding="utf-8").read()
+    except OSError:
+        return []
+    # Those under "From a browser only" turn this program away.
+    text = text.split("## From a browser only")[0]
+    return re.findall(r"`https?://([^`/\s]+)/?`", text)
+
+
+def host_port(r):
+    r = re.sub(r"^https?://", "", r).rstrip("/")
+    host, _, port = r.partition(":")
+    return host, int(port or 8073)
+
+
+def read_wav(path):
+    """Samples of a 16-bit WAV file as floats, and its sample rate. Needs numpy."""
+    import numpy as np
+    b = open(path, "rb").read()
+    at = b.find(b"data")
+    if b[:4] != b"RIFF" or at < 0:
+        return np.zeros(0), 0
+    fs = struct.unpack("<I", b[24:28])[0]
+    n = min(struct.unpack("<I", b[at + 4:at + 8])[0], len(b) - at - 8)
+    return np.frombuffer(b[at + 8:at + 8 + n - n % 2], dtype="<i2") / 32768.0, fs
+
+
+def measure(path):
+    """Of a recording of WWV with the dial 1 kHz low: tuning error, filter edges, level."""
+    import numpy as np
+    x, fs = read_wav(path)
+    if len(x) < 4 * fs:
+        return None
+    level = 20 * np.log10(max(np.sqrt(np.mean(x ** 2)), 1e-9))
+    spec = np.abs(np.fft.rfft(x * np.hanning(len(x))))
+    f = np.fft.rfftfreq(len(x), 1 / fs)
+    near = (f > 900) & (f < 1100)
+    k = np.argmax(spec * near)
+    strong = spec[k] > 30 * np.median(spec[near])
+    # Noise in 50 Hz steps, as the median of short spectra, against the file's floor.
+    seg = 2048
+    frames = np.array([np.abs(np.fft.rfft(x[i:i + seg] * np.hanning(seg))) ** 2
+                       for i in range(0, len(x) - seg, seg // 2)])
+    med = 10 * np.log10(np.median(frames, axis=0) + 1e-20)
+    ff = np.fft.rfftfreq(seg, 1 / fs)
+    band = lambda lo, hi: float(np.median(med[(ff >= lo) & (ff < hi)]))
+    inside = np.median([band(lo, lo + 100) for lo in (600, 700, 1200, 1300, 1600, 1700)])
+    floor = band(4000, 5500)
+    edges = None
+    if inside - floor > 6:
+        mid = (inside + floor) / 2
+        lo = next((s for s in range(1000, 0, -25) if band(s - 25, s) < mid), 0)
+        hi = next((s for s in range(1800, 5000, 25) if band(s, s + 25) < mid), 5000)
+        edges = (lo, hi)
+    return {"rate": fs, "seconds": len(x) / fs, "level": level,
+            "error": (f[k] - 1000.0) if strong else None, "edges": edges}
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("freq", type=float, help="dial frequency in kHz, upper sideband, e.g. 7110")
+    ap.add_argument("receivers", nargs="*", help="host or host:port; default, those in docs/receivers.md")
+    ap.add_argument("--survey", action="store_true", help="measure the receivers on WWV (freq 4999, 9999 or 14999) instead of reading a sounding")
+    ap.add_argument("--seconds", type=int, default=None, help="how long to record (default 95, or 20 for --survey)")
+    ap.add_argument("--low", type=int, default=300, help="filter's lower edge in Hz (default 300)")
+    ap.add_argument("--high", type=int, default=2700, help="filter's upper edge in Hz (default 2700)")
+    ap.add_argument("--agc-gain", type=int, default=None, help="turn the receivers' automatic gain control off and use this fixed gain")
+    ap.add_argument("--out", default=os.path.join(REPO, "test_data"), help="where recordings go (default test_data)")
+    ap.add_argument("--kiwiclient", help="folder holding kiwirecorder.py")
+    ap.add_argument("--modem", help="the ratchet-modem program")
+    ap.add_argument("--user", default=os.environ.get("RATCHET_USER"), help="the name the receivers' owners see for this connection: your call sign (or set RATCHET_USER)")
+    ap.add_argument("--yes", action="store_true", help="do not wait for Return before the countdown")
+    a = ap.parse_args()
+
+    recorder = find_kiwirecorder(a.kiwiclient)
+    modem = None if a.survey else find_modem(a.modem)
+    receivers = [host_port(r) for r in (a.receivers or listed_receivers())]
+    if not receivers:
+        sys.exit("No receivers: name some, or add them to docs/receivers.md.")
+    seconds = a.seconds or (20 if a.survey else SOUNDING + 24)
+    # A receiver shows its owner who is connected, and some ask for it before they serve audio.
+    user = a.user or input("Your call sign (the receivers' owners see who connects): ").strip()
+    if not user:
+        sys.exit("A call sign or name is needed: receivers show their owners who is connected.")
+    os.makedirs(a.out, exist_ok=True)
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H_%M_%SZ")
+
+    print(f"{len(receivers)} receiver(s), {a.freq:g} kHz upper sideband, filter {a.low} to {a.high} Hz, {seconds} s")
+    if not a.survey and not a.yes:
+        input("Have ratchet-modem --sound ready in another window, then press Return here to connect. ")
+
+    jobs = []
+    for host, port in receivers:
+        name = f"SND.{host}_{stamp}_{a.freq:.2f}_usb"
+        cmd = [sys.executable, "-u", recorder, "-s", host, "-p", str(port), "-f", f"{a.freq:g}", "-m", "usb",
+               "-L", str(a.low), "-H", str(a.high), "--ncomp", f"--tlimit={seconds}", "-d", a.out,
+               f"--fn={name}", "-u", user, "--connect-timeout=6", "--busy-timeout=6", "--log=info"]
+        if a.agc_gain is not None:
+            cmd += ["-g", str(a.agc_gain)]
+        log = open(os.path.join(a.out, name + ".log"), "w")
+        jobs.append({"host": host, "port": port, "wav": os.path.join(a.out, name + ".wav"), "log": log,
+                     "proc": subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, cwd=os.path.dirname(recorder))})
+
+    try:
+        # A receiver that is recording has started a file and is still connected.
+        # (The file is written in bursts, so its size from one second to the next
+        # says nothing.) One that does not answer would have kiwirecorder retry
+        # for ever, so it is stopped here.
+        time.sleep(SETTLE)
+        for j in jobs:
+            j["ok"] = j["proc"].poll() is None and os.path.exists(j["wav"]) and os.path.getsize(j["wav"]) > 44
+            if not j["ok"] and j["proc"].poll() is None:
+                j["proc"].terminate()
+            print(f"  {'recording' if j['ok'] else 'not answering':14} {j['host']}:{j['port']}")
+        if not any(j["ok"] for j in jobs):
+            sys.exit("No receiver is recording. Nothing to wait for.")
+        left = seconds - SETTLE
+        if not a.survey:
+            print(f"\n>>> TRANSMIT NOW: ratchet-modem --sound ...   ({SOUNDING} s; recording stops in {left} s)\n")
+        stop = time.time() + left
+        # kiwirecorder stops by itself at its time limit; allow it a little longer.
+        while time.time() < stop + 12 and any(j["ok"] and j["proc"].poll() is None for j in jobs):
+            time.sleep(1)
+            remaining = round(stop - time.time())
+            if remaining > 0 and remaining % 10 == 0:
+                print(f"  {remaining:3d} s left", flush=True)
+    except KeyboardInterrupt:
+        print("\nStopped.")
+    finally:
+        for j in jobs:
+            if j["proc"].poll() is None:
+                j["proc"].terminate()
+            j["log"].close()
+
+    print()
+    for j in jobs:
+        where = f"{j['host']}:{j['port']}"
+        if not j.get("ok") or not os.path.exists(j["wav"]):
+            print(f"{where:28} no recording (see {os.path.basename(j['wav'])[:-4]}.log)")
+            continue
+        if a.survey:
+            m = measure(j["wav"])
+            if m is None:
+                print(f"{where:28} recording too short to measure")
+                continue
+            err = "carrier not found" if m["error"] is None else f"tuning error {m['error']:+.2f} Hz"
+            edge = "filter not measurable (no noise visible)" if m["edges"] is None else f"filter {m['edges'][0]} to {m['edges'][1]} Hz"
+            print(f"{where:28} {m['rate']} samples/s, level {m['level']:.0f} dB, {err}, {edge}")
+            continue
+        out = subprocess.run([modem, "--sound-read", j["wav"]], capture_output=True, text=True).stdout
+        open(j["wav"][:-4] + ".txt", "w").write(out)
+        if "No sounding was found" in out:
+            print(f"{where:28} no sounding heard")
+            continue
+        call = re.search(r"^station: (.*)$", out, re.M)
+        found = re.findall(r"^\s+(discard and resend|Chase combining|incremental redundancy)\s+(\d of 4) packets.*?:\s*(\d+) bit/s", out, re.M)
+        rates = {name: f"{packets}, {rate} bit/s" for name, packets, rate in found}
+        print(f"{where:28} heard {call.group(1) if call else '?'}")
+        for name in ("discard and resend", "Chase combining", "incremental redundancy"):
+            print(f"{'':28}   {name:24} {rates.get(name, '?')}")
+    print(f"\nRecordings and full readings are in {a.out}")
+
+
+if __name__ == "__main__":
+    main()
