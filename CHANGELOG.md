@@ -4,6 +4,12 @@ All notable changes to Ratchet are recorded here. The project was called Braza u
 
 ## Unreleased
 
+### The host interface becomes Tincan
+
+- The host interface has moved to a repository of its own, [Tincan](https://github.com/jliphard/tincan), with its specification and a Go client whose message types are generated from the schema. Nothing on the wire changed: a 0.5.2 modem is a Tincan modem.
+- The Winlink client Pat, on a working branch, has delivered messages between two Ratchet modems through the simulated ionosphere at 14 and 6 dB. A call nobody answers, a transfer aborted halfway and sent again, and a modem restarted under a listening Pat all behaved. Nothing has been on the air.
+- The suggestion for a single-connection, protobuf host interface came from Martin Hebnes Pedersen (LA5NTA), Pat's author.
+
 ### Sounding: a test that needs one station
 
 - `--sound` sends a fixed sequence, one way, in 70 seconds: an identification, four known packets at levels 2, 4, 7 and 9, and an identification again. Each packet goes out as its first transmission, the two top-ups incremental redundancy would send, and the repeat Chase would send. Nothing answers: the header carries a mark that every station in or out of a session takes for unreadable.

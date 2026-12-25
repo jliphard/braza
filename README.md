@@ -15,7 +15,7 @@ What we haven't seen before is all of them together in an open HF modem that any
 - From radar, the chirp. Every Ratchet transmission opens with a sweep across the whole band, 600 to 2400 Hz in 0.16 s. A fade or an interfering carrier can take out part of a sweep and leave the rest, the receiver learns where the transmission starts to within a millisecond, and a radio tuned 100 Hz off still finds it. Data sweeps upward and acknowledgements sweep downward, so a station knows which it is hearing before it has decoded anything. LoRa, the radio under Meshtastic, builds its whole signal out of chirps. Ratchet uses one to mark the start and then switches to OFDM, because HF has only a few kilohertz to give and spreading would spend them.
 - From PACTOR, memory: a frame that fails to decode is kept, and what arrives next is combined with it. Two damaged copies often decode where neither would alone.
 - From mobile phone networks, the top-up. The sender doesn't repeat the frame. It sends a short piece of new error-correction information, a quarter or half the length, which is usually all the receiver was missing. Engineers call this hybrid ARQ with incremental redundancy.
-- From Meshtastic, a [host interface](docs/host-interface.md) on one connection with typed messages, at the suggestion of the author of the Winlink client Pat.
+- From Meshtastic, a host interface on one connection with typed messages, at the suggestion of the author of the Winlink client Pat. It has a repository of its own, [Tincan](https://github.com/jliphard/tincan), so that other modems can use it.
 
 ## How to help
 
@@ -122,7 +122,7 @@ None of this has met the real ionosphere yet. That's why the tests above matter.
 - [The technical report](docs/report.md): why HF is a hard channel, the timing argument behind the gain, and every table.
 - [The protocol](docs/protocol.md): exactly what Ratchet transmits, so that anyone can build a compatible modem or check ours.
 - [Running the modem](modem/README.md): simulations, the room test, every option. Every figure here can be reproduced on a laptop with the commands there, and the outputs are in [`modem/results`](modem/results).
-- [Connecting a program](docs/host-interface.md): one socket, typed messages, for anyone writing a mail client or a chat program on top.
+- [Connecting a program](docs/host-interface.md): one socket, typed messages, for anyone writing a mail client or a chat program on top. The protocol and a Go client are in [Tincan](https://github.com/jliphard/tincan).
 - [Open questions](ROADMAP.md): what we'd like to find out next, and where help is welcome.
 - [The changelog](CHANGELOG.md): what changed and what we got wrong, in order.
 

@@ -5,6 +5,11 @@
 // sends ToModem messages; the modem sends FromModem messages. Each message is
 // preceded by four bytes: 0xD7, 0x52, then its length as a 16-bit unsigned
 // integer, most significant byte first. See host-interface.md for the rules.
+//
+// This interface is published as Tincan: https://github.com/jliphard/tincan
+// Its tincan.proto has these same messages in package tincan.v1. The package
+// name is not sent, so the two files describe the same bytes. Changes are
+// made there first and copied here.
 
 syntax = "proto3";
 
