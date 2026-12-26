@@ -4,7 +4,7 @@ Ratchet is an experimental data modem for HF radio. When a frame fails to decode
 
 ![A conventional link discards a failed frame and sends it again; Ratchet keeps it and adds a short top-up](docs/ratchet.svg)
 
-It works in simulation and through a laptop's loudspeaker and microphone. **It has never been tried with a radio.** That is the next experiment, and it needs people with radios.
+It works in simulation, through a laptop's loudspeaker and microphone, and, since 25 December 2026, through one real transmitter: a 10 W radio sent a test sequence from its antenna, and a second receiver in the same house decoded all of it. **No two stations have exchanged data on the air yet, and nothing has been decoded after crossing the ionosphere.** Those are the next experiments, and they need people with radios.
 
 ## What's new?
 

@@ -2,7 +2,23 @@
 
 All notable changes to Ratchet are recorded here. The project was called Braza up to release 0.3.0, and entries from that time keep the names then in use. Versions below 1.0 make no promise of compatibility: the protocol and the interfaces will change.
 
-## Unreleased
+## 0.5.3 (2026-12-25)
+
+### The first time through a radio
+
+- A sounding went from the modem through a Digirig, a Lab599 TX-500MP at 10 W and an antenna on 7.110 MHz, and was recorded by a HackRF in the same house. Read back, it gave the station's call sign from both identifications, all sixteen data transmissions at about 30 dB, and all four packets from their first transmission, the fastest included. That is the first Ratchet signal to pass through a real transmitter and a different receiver. It is a path of a few metres with no ionosphere in it, so it says the signal survives the radio and says nothing about fading.
+- The same evening seven public receivers 220 to 4,160 km away recorded three soundings from that station and heard none of them. The first two went out with almost no power because the radio's own input gain for data was set low; the third was at full drive. A 10 W radio sends this signal at about 2 W on average, because the signal's peaks are about ten times its average, and that was not enough on those paths at that hour. Nothing has yet been decoded after crossing the ionosphere.
+- The HackRF was 145 Hz off frequency, and the modem as it stood could not read the recording: it found all eighteen preambles and no headers. Hence the next change.
+
+### Recordings from receivers that are off frequency
+
+- `--sound-read` and `--replay` now read a recording whose receiver was up to about 390 Hz off frequency. A live station follows a signal up to about 94 Hz either way, which covers any radio's dial; an inexpensive software receiver can be 150 Hz out at 7 MHz. A recording that cannot be read as it is, is moved by 150 or 300 Hz either way until a call, an answer or an identification in it reads whole, then read from there. `--sound-read` says how far the recording was off and that it was moved.
+- This needs one control frame in the recording to be readable. A recording too weak for that is read only where it was sent.
+- Checked on the recording above, which now reads without help, and in simulation at offsets of -330 to +360 Hz. Over six fading paths, reading 150 Hz away delivered the same packets as reading in place.
+
+### The project's own station
+
+- The Lab599 TX-500 entry in the tester's guide is now from experience: keying through the Digirig's control line, the radio's data input gain, where macOS keeps the volume that matters, and setting power from the computer. The other radios' entries are still from manuals.
 
 ### The host interface becomes Tincan
 

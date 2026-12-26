@@ -118,7 +118,7 @@ If you have a second receiver of any kind, you can also decode what you sent. A 
 
 For every call that arrives intact the listener prints a line such as `heard Connect from W6AAA to TEST9`. It never answers, because the call is not for it, so nothing is transmitted back. Its output device is therefore never used, but the modem has to be given one: name the computer's own speakers, not the interface to your radio and not the virtual device, so that if it ever did send something you would hear it and nothing else would happen. Ten lines from ten calls means your signal leaves the antenna socket in a state a Ratchet receiver can read. Its input level lines should sit between −40 and −10 dB, as for any receiver.
 
-An inexpensive software-defined receiver can be tuned wrong by more than the 100 Hz the modem allows for, and the error grows with frequency: one that is 20 parts in a million out is 70 Hz off at 3.5 MHz and 560 Hz off at 28 MHz. Rehearse on a low band, or move the receiver's tuning until the block sits where step 1 says.
+An inexpensive software-defined receiver can be tuned wrong by more than the 94 Hz a live modem follows, and the error grows with frequency: one that is 20 parts in a million out is 70 Hz off at 3.5 MHz, 140 Hz at 7 MHz and 560 Hz at 28 MHz. Ours was 145 Hz out at 7.110 MHz. For the live check in step 2, rehearse on a low band, or move the receiver's tuning until the block sits where step 1 says. A recording is more forgiving: `--replay` and `--sound-read` read one that is up to about 390 Hz off, and `--sound-read` tells you how far off it was, which is the correction your receiver needs.
 
 ### Listening from far away
 
@@ -130,7 +130,7 @@ You can also record the receiver's audio as a WAV file and decode it afterwards:
 ./ratchet-modem --role recv --mycall TEST2 --replay recording.wav
 ```
 
-Turn off any audio compression the receiver offers, and widen its filter to pass 500 to 2,500 Hz at least. This tests calls only, which are short and sent at the slowest speed. It does not test data, which needs a second station answering. Nobody has tried it with a real remote receiver yet; in simulation of what such a receiver does to the audio, every call came through.
+Turn off any audio compression the receiver offers, and widen its filter to pass 500 to 2,500 Hz at least. This tests calls only, which are short and sent at the slowest speed. It does not test data, which needs a second station answering. Nobody has decoded a call from a real remote receiver yet; in simulation of what such a receiver does to the audio, every call came through.
 
 ## Sound the path alone
 
@@ -148,7 +148,7 @@ It identifies, sends four packets at four speeds, and identifies again. Each pac
 
 The answer is a table: how strong each transmission arrived, which packets decoded at once, which needed the extra bits or the repeat, and what discarding, Chase combining and incremental redundancy would each have delivered over that path in those 70 seconds. One recording of a fading path is one sample, so run it several times, and at different hours.
 
-On the bench, into a dummy load, the signal is strong and all four packets should decode from their first transmission. If the faster ones do not, the transmit level is too high or something in the chain is distorting: this is a stricter check than counting calls, because the fastest packet uses the modulation least tolerant of distortion.
+On the bench, into a dummy load or with a second receiver near your antenna, the signal is strong and all four packets should decode from their first transmission. Ours did, at about 30 dB, recorded by a HackRF running SDR++ in upper sideband with its filter widened to 3 kHz. If the faster ones do not, the transmit level is too high or something in the chain is distorting: this is a stricter check than counting calls, because the fastest packet uses the modulation least tolerant of distortion.
 
 `tools/sound-listen` does the recording for you, on several receivers at once. It needs Python and the KiwiSDR project's recording program (`git clone https://github.com/jks-prv/kiwiclient` next to this repository) and numpy. The easy way is [uv](https://docs.astral.sh/uv/), which fetches numpy by itself. Give the script your dial frequency in kHz:
 
@@ -162,9 +162,11 @@ It connects to the receivers listed in [receivers.md](receivers.md), says which 
 
 Many public receivers do not answer or are full. [Receivers that have worked](receivers.md) lists ones we have recorded from, with what each recording showed.
 
+Expect a low-power station to be heard by few of them, or none. A 10 W radio sends this signal at about 2 W on average, spread over 1.9 kHz, and the slowest packet in a sounding needs the signal about as strong as the noise. Our own first three soundings, at 10 W on 40 m in the early evening, were heard by none of seven receivers from 220 to 4,160 km away. "No sounding heard" from every receiver is a measurement of the path, and worth sending in with the time and band.
+
 For a recording that reads well:
 
-- Upper sideband, within 100 Hz of your frequency, with the filter passing 500 to 2,500 Hz at least.
+- Upper sideband, within about 390 Hz of your frequency, with the filter passing 500 to 2,500 Hz at least. Closer is better: a receiver far off frequency also cuts into the signal with the edge of its filter.
 - No audio compression, and a fixed gain in place of automatic gain control if the receiver offers it. In simulation, automatic gain control cost one or two packets in fifty.
 - A WAV file at 8 kHz or any faster rate.
 
@@ -241,14 +243,34 @@ The G90 levels audio from the ACC socket by itself, so its ALC meter will not te
 
 ### Lab599 TX-500 and TX-500MP with a Digirig
 
-This is the project's own station, and this entry will be marked as tested once it has been on the air. The Digirig must be the one configured for the TX-500. Select DIG mode, which is upper sideband with the speech processing bypassed. Key it through the Digirig's control line, exactly as for the G90:
+This is the project's own station, a TX-500MP, and the only entry here that comes from use: on 25 December 2026 it sent soundings on 7.110 MHz that a second receiver in the same house decoded in full. The Digirig must be the one configured for the TX-500. Select DIG mode, which is upper sideband with the speech processing bypassed. Key it through the Digirig's control line, exactly as for the G90:
 
 ```
-rigctld -m 1 -p PORT -P RTS
-./ratchet-modem --test --mycall W6AAA --call K7BBB --audio-in "USB PnP" --audio-out "USB PnP" --rigctld 127.0.0.1:4532
+rigctld -m 1 -p PORT -P RTS -T 127.0.0.1
+./ratchet-modem --test --mycall W6AAA --call K7BBB --audio-in "USB Audio" --audio-out "USB Audio" --rigctld 127.0.0.1:4532
 ```
 
-Keying by command also works, with `rigctld -m 2050 -r PORT -s 9600`, but if the radio then sticks in transmit, the control line is the cause: go back to the first form.
+PORT is the Digirig's serial port, which `ls /dev/cu.usbserial*` shows on a Mac. `-T 127.0.0.1` makes `rigctld` listen where the modem looks for it; without it, on a Mac, the modem may report that it cannot reach `rigctld`. The radio's relay clicks once as `rigctld` opens the port, and the display stays on RX: that is normal. Nothing else may hold the serial port while `rigctld` has it, Lab599's own utility included.
+
+Three things decide whether any power comes out:
+
+- **The radio's DIG gain.** At 20 of 100 the radio keyed, showed an SWR of 1.0 and put out nothing measurable. At 50 it was right. It is in the radio's menu, and is the `MA` command over the serial port.
+- **The computer's volume for the Digirig, not for its speakers.** On a Mac the volume keys and the Sound settings act on whichever output is selected, which is usually the speakers. Open Audio MIDI Setup, select USB Audio Device, and set its output to about half.
+- **The power setting**, which the radio takes from the computer as well as from its menu: `PC010;` is 1 W and `PC100;` is 10 W, on the TX-500MP as on the TX-500.
+
+With those, the power meter shows about 2 W while Ratchet transmits and the ALC does not move. That is right for a 10 W radio: the signal's peaks are about ten times its average, so the average has to sit well below the radio's rating. Do not turn the drive up to see a bigger number.
+
+The radio's settings can be read and set from a terminal with Hamlib, while `rigctld` is stopped:
+
+```
+rigctl -m 2050 -r PORT -s 9600 w "MA;"
+rigctl -m 2050 -r PORT -s 9600 w "MA050;"
+rigctl -m 2050 -r PORT -s 9600 w "PC100;"
+```
+
+Keying by command also works in principle, with `rigctld -m 2050 -r PORT -s 9600`, but we have not used it, and if the radio then sticks in transmit, the control line is the cause: go back to the first form.
+
+On macOS 27 the Digirig's sound card sometimes fails to appear when it is plugged in, though its serial port does. `ratchet-modem --list-audio` shows whether it is there. Unplugging and plugging in again usually brings it back.
 
 ### Any other radio
 

@@ -26,6 +26,7 @@ pub mod link;
 pub mod ofdm;
 pub mod resample;
 pub mod rng;
+pub mod shift;
 pub mod sound;
 pub mod sync;
 

@@ -502,7 +502,14 @@ fn wav_samples(b: &[u8]) -> Result<Vec<f32>, String> {
 fn open_io(a: &Args) -> std::io::Result<Io> {
     if let Some(path) = &a.replay {
         let bytes = std::fs::read(path)?;
-        let samples = wav_samples(&bytes).map_err(|why| std::io::Error::other(format!("{path}: {why}")))?;
+        let mut samples = wav_samples(&bytes).map_err(|why| std::io::Error::other(format!("{path}: {why}")))?;
+        // A recording from a receiver that was off frequency by more than a
+        // live station follows is moved to where it can be read.
+        let moved = sound::find_shift(&samples);
+        if moved != 0.0 {
+            say!("replay: {path} is too far off frequency to read as it is; moved {moved:+.0} Hz");
+            samples = ratchet_core::shift::shifted(&samples, moved);
+        }
         return Ok(Io::Replay(samples, 0));
     }
     if a.audio {
@@ -729,12 +736,16 @@ fn sound_read(path: &str) -> std::io::Result<()> {
     if heard == 0 && r.calls.is_empty() {
         println!("No sounding was found in this recording.");
         println!("Check that it covers the transmission, that the receiver was on upper sideband");
-        println!("within 100 Hz of the frequency, and that its filter passes 500 to 2,500 Hz.");
+        println!("within 400 Hz of the frequency, and that its filter passes 500 to 2,500 Hz.");
         return Ok(());
     }
     println!("station: {}", if r.calls.is_empty() { "identification not read".to_string() } else { r.calls.join(", ") });
     if let Some(hz) = r.offset_hz {
         println!("the signal sat {:+.1} Hz from where it was sent", hz);
+    }
+    if r.moved_hz != 0.0 {
+        println!("That is further than a live station follows (about 94 Hz), so the recording was moved");
+        println!("{:+.0} Hz before it was read. The receiver that made it needs its frequency corrected.", r.moved_hz);
     }
     println!();
     println!("What was heard of each transmission (signal-to-noise ratio in dB, in 3 kHz; -- is not heard):");

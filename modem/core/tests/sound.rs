@@ -59,3 +59,39 @@ fn keeping_failed_frames_never_delivers_less_and_usually_more() {
     assert!(ir > discard, "IR {ir} against discard {discard}");
     assert!(t_ir < t_discard);
 }
+
+#[test]
+fn a_receiver_far_off_frequency_is_still_read() {
+    // A cheap software receiver at 7 MHz can be 150 Hz out, and a worse one
+    // 300: further than a live station follows. A recording can be moved.
+    for hz in [-146.5f32, 140.0, -330.0, 360.0] {
+        let r = through(20.0, 0.0, 1.0, hz, 3);
+        assert_eq!(r.calls, vec!["W6AAA".to_string()], "{hz} Hz");
+        assert!(r.moved_hz != 0.0, "{hz} Hz: read without being moved?");
+        assert!((r.offset_hz.unwrap() - hz).abs() < 1.5, "{hz} Hz read as {:?}", r.offset_hz);
+        assert!(r.slots.iter().all(|s| s.first && s.again), "{hz} Hz");
+    }
+}
+
+#[test]
+fn a_recording_that_reads_as_it_is_is_left_alone() {
+    for hz in [0.0f32, 60.0, -85.0] {
+        let r = through(20.0, 0.0, 1.0, hz, 4);
+        assert_eq!(r.moved_hz, 0.0, "{hz} Hz");
+        assert!((r.offset_hz.unwrap() - hz).abs() < 1.0, "{hz} Hz read as {:?}", r.offset_hz);
+    }
+}
+
+#[test]
+fn moving_a_recording_costs_a_fading_path_nothing_much() {
+    // The same fading recordings, read where they were sent and read 150 Hz
+    // away: the move must not turn packets that decode into ones that do not.
+    let (mut here, mut away) = (0, 0);
+    for seed in 0..6 {
+        let snr = 6.0 + seed as f32;
+        here += through(snr, 0.5, 1.0, 0.0, 20 + seed).ir.packets;
+        away += through(snr, 0.5, 1.0, -150.0, 20 + seed).ir.packets;
+    }
+    assert!(here >= 12, "the paths are meant to be workable: {here}");
+    assert!(away + 2 >= here, "read in place {here} packets, moved {away}");
+}

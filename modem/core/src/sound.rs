@@ -242,6 +242,8 @@ pub struct Report {
     pub preambles: usize,
     /// How far the signal sat from where it was sent, Hz; None if nothing was read.
     pub offset_hz: Option<f32>,
+    /// How far the recording was moved to read it, Hz; zero if it was not.
+    pub moved_hz: f32,
     pub slots: Vec<Slot>,
     pub discard: Tally,
     pub chase: Tally,
@@ -368,8 +370,92 @@ fn decodes(slot: usize, parts: &[(Part, &Heard)]) -> bool {
     matches!(frame::parse_info(&bits[..k], level, slot as u8), Some((0, data)) if data == payload(level))
 }
 
-/// Reads a recording of the sequence: one channel at 8 kHz.
+/// How far a recording may be moved before it is read, Hz, in the order tried.
+/// With what the reader follows by itself, that reaches about 390 Hz each way.
+pub const SHIFTS: [f32; 4] = [150.0, -150.0, 300.0, -300.0];
+
+/// How many control frames in `s` (calls, answers, identifications) can be
+/// read whole: header and contents, each with its own check.
+fn controls_read(s: &[f32]) -> (usize, usize) {
+    let mut ofdm = Ofdm::new();
+    let head = HDR_SYMS * SYM;
+    let found = preambles(s);
+    let mut read = 0;
+    for &pos in &found {
+        let start = pos + CHIRP_LEN;
+        if start < OFFSET_LEAD || start + head + OFFSET_LEAD > s.len() {
+            continue;
+        }
+        let (hz, late) = ofdm.offset(&s[start - OFFSET_LEAD..start + head + OFFSET_LEAD], None);
+        let begin = start as i64 + late;
+        if begin < 0 || begin as usize + head > s.len() {
+            continue;
+        }
+        let begin = begin as usize;
+        ofdm.cfo_hz = hz;
+        ofdm.fine = true;
+        let soft = ofdm.header(&s[begin..begin + head]);
+        if soft.iter().all(|v| *v == 0.0) {
+            continue;
+        }
+        let bits = viterbi(&soft, HDR_INFO + TAIL);
+        let Some(frame::Frame::Control(kind)) = frame::parse_frame(&bits[..HDR_INFO]) else {
+            continue;
+        };
+        ofdm.cfo_hz = ofdm.cfo_used();
+        let soft = ofdm.demodulate(&s[begin..begin + head], HDR_SYMS, 2);
+        let order = send_order(CONTROL_INFO + TAIL);
+        let mut sum = vec![0f32; order.len()];
+        for (i, v) in soft.payload.iter().enumerate() {
+            sum[order[i % order.len()] as usize] += v;
+        }
+        let bits = viterbi(&sum, CONTROL_INFO + TAIL);
+        if frame::parse_control(&bits[..CONTROL_INFO], kind).is_some() {
+            read += 1;
+        }
+    }
+    (read, found.len())
+}
+
+/// How far to move a recording, in Hz, so that it can be read: zero if it
+/// reads as it is, or if it reads nowhere within reach.
+///
+/// A receiver can be further off frequency than a live station follows. The
+/// preambles are still found then, but nothing after them makes sense. So
+/// the recording is moved by each of `SHIFTS` in turn, and the first move
+/// after which a control frame can be read whole is the one to use. Only a
+/// whole frame counts: a header alone can pass its short check by chance,
+/// and far enough off frequency the pilots line up with other pilots.
+pub fn find_shift(s: &[f32]) -> f32 {
+    let (read, found) = controls_read(s);
+    if read > 0 || found == 0 {
+        return 0.0;
+    }
+    let mut best = (0usize, 0f32);
+    for hz in SHIFTS {
+        let (read, _) = controls_read(&crate::shift::shifted(s, hz));
+        if read > best.0 {
+            best = (read, hz);
+        }
+    }
+    best.1
+}
+
+/// Reads a recording of the sequence: one channel at 8 kHz. A recording too
+/// far off frequency to read is moved first (see `find_shift`); the report
+/// says by how much, and its offset is the recording's own.
 pub fn analyse(s: &[f32]) -> Report {
+    let moved = find_shift(s);
+    if moved == 0.0 {
+        return analyse_as_is(s);
+    }
+    let mut r = analyse_as_is(&crate::shift::shifted(s, moved));
+    r.offset_hz = r.offset_hz.map(|hz| hz - moved);
+    r.moved_hz = moved;
+    r
+}
+
+fn analyse_as_is(s: &[f32]) -> Report {
     let mut ofdm = Ofdm::new();
     let found = preambles(s);
     // Once through with nothing known about the offset, as a station hearing
