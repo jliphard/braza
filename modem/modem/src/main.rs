@@ -29,7 +29,7 @@ macro_rules! say {
 
 use ratchet_core::frame::{normalize_call, Mode, LEVELS};
 use ratchet_core::link::{Calls, Config, Policy, Role, Station};
-use ratchet_core::{sound, BLOCK, FS};
+use ratchet_core::{sound, tone, BLOCK, FS};
 use std::fs::File;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -58,6 +58,8 @@ struct Args {
     host_port: Option<u16>,
     sound: bool,
     sound_read: Option<String>,
+    tone: bool,
+    tone_read: Option<String>,
     record: Option<String>,
     replay: Option<String>,
     audio_in: Option<String>,
@@ -97,6 +99,14 @@ fn usage() -> ! {
          --sound-read FILE    read a recording of a sounding, a WAV file from any\n\
          \x20                    receiver: says which packets got through and what each\n\
          \x20                    way of repeating would have delivered\n\
+         --tone               send a steady tone for ten seconds between two\n\
+         \x20                    identifications: with --mycall and the audio and keying\n\
+         \x20                    options. A distant receiver can find it some 25 dB\n\
+         \x20                    below what data needs. With --sound, the tone goes first\n\
+         --tone-read FILE     read a recording of that tone: whether it was heard, how\n\
+         \x20                    strong, how far off frequency, how fast the path fades,\n\
+         \x20                    and what data could be read there. With --sound-read,\n\
+         \x20                    both are read from the one recording\n\
          --record FILE        write the audio this station hears to FILE, a WAV file\n\
          --replay FILE        hear a WAV file in place of a channel or a sound card:\n\
          \x20                    one made with --record, or by any receiver or program\n\
@@ -157,6 +167,8 @@ fn parse() -> Args {
         host_port: None,
         sound: false,
         sound_read: None,
+        tone: false,
+        tone_read: None,
         record: None,
         replay: None,
         audio_in: None,
@@ -218,6 +230,8 @@ fn parse() -> Args {
             "--test" => a.test = true,
             "--sound" => a.sound = true,
             "--sound-read" => a.sound_read = Some(val()),
+            "--tone" => a.tone = true,
+            "--tone-read" => a.tone_read = Some(val()),
             _ => usage(),
         }
     }
@@ -236,11 +250,13 @@ fn parse() -> Args {
         }
         return a;
     }
-    if a.sound || a.sound_read.is_some() {
-        // Neither is a station in the usual sense: one only sends a fixed
-        // sequence, the other only reads a file.
+    if a.sound || a.tone || a.sound_read.is_some() || a.tone_read.is_some() {
+        // None of these is a station in the usual sense: two only send a
+        // fixed sequence, two only read a file.
         let other = role.is_some() || a.call.is_some() || a.send.is_some() || a.text.is_some() || a.recv.is_some() || a.record.is_some() || a.replay.is_some() || a.data_port.is_some() || a.test;
-        if other || (a.sound && a.sound_read.is_some()) || (a.sound && a.mycall.is_none()) {
+        let sends = a.sound || a.tone;
+        let reads = a.sound_read.is_some() || a.tone_read.is_some();
+        if other || (sends && reads) || (sends && a.mycall.is_none()) {
             usage();
         }
         if a.station == 255 {
@@ -677,15 +693,43 @@ fn conclude_test(dir: &str, caller: bool, st: &Station) {
 /// Sends the sounding sequence once and stops.
 fn run_sound(a: &Args) -> std::io::Result<()> {
     let my = a.mycall.clone().unwrap_or_default();
-    let (wave, spans) = sound::transmit(&my);
+    // The tone first, if asked for, then the sounding, if asked for.
+    let (mut wave, mut spans, mut lines): (Vec<f32>, Vec<(usize, usize)>, Vec<String>) = (Vec::new(), Vec::new(), Vec::new());
+    if a.tone {
+        (wave, spans) = tone::transmit(&my);
+        lines = vec![
+            format!("identification, {my}"),
+            format!("tone, {:.0} seconds at {:.0} Hz and {:.0} seconds at {:.0} Hz", tone::NOTE_LEN as f32 / FS as f32, tone::NOTES_HZ[0], tone::NOTE_LEN as f32 / FS as f32, tone::NOTES_HZ[1]),
+            format!("identification, {my}"),
+        ];
+    }
+    if a.sound {
+        let at = if wave.is_empty() { 0 } else { wave.len() + 2 * FS };
+        let (w, s) = sound::transmit(&my);
+        wave.resize(at, 0.0);
+        wave.extend(w);
+        spans.extend(s.iter().map(|&(b, e)| (at + b, at + e)));
+        lines.extend(sound::sequence().iter().map(|item| match item.0 {
+            sound::Item::Id => format!("identification, {my}"),
+            sound::Item::Data(slot, part) => format!(
+                "level {:2}, {}",
+                sound::LEVELS[slot],
+                ["first transmission", "top-up 1", "top-up 2", "repeat"][part as usize]
+            ),
+        }));
+    }
+    let name = match (a.tone, a.sound) {
+        (true, true) => "tone and sounding",
+        (true, false) => "tone",
+        _ => "sounding",
+    };
     let (mut ptt, key_lead) = open_ptt(a)?;
     let mut io = open_io(a)?;
     // Half a second of quiet first, or the key lead if that is longer.
     let t0 = key_lead.max(FS as u64 / 2);
     let end = t0 + wave.len() as u64 + FS as u64 / 2;
     let spans: Vec<(u64, u64)> = spans.iter().map(|&(s, e)| (t0 + s as u64, t0 + e as u64)).collect();
-    let what = sound::sequence();
-    say!("ratchet-modem {} on {} {}, sounding as {}", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH, my);
+    say!("ratchet-modem {} on {} {}, {} as {}", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH, name, my);
     say!("options: {}", std::env::args().skip(1).collect::<Vec<_>>().join(" "));
     say!("started {} UTC: {} transmissions over {:.0} seconds, one way. Ctrl-C stops and unkeys.", utc_stamp(), spans.len(), wave.len() as f32 / FS as f32);
     let mut rx = vec![0f32; BLOCK];
@@ -706,15 +750,7 @@ fn run_sound(a: &Args) -> std::io::Result<()> {
             p.update(now, current, &mut tx);
         }
         if said < spans.len() && now + BLOCK as u64 > spans[said].0 {
-            let line = match what[said].0 {
-                sound::Item::Id => format!("identification, {my}"),
-                sound::Item::Data(slot, part) => format!(
-                    "level {:2}, {}",
-                    sound::LEVELS[slot],
-                    ["first transmission", "top-up 1", "top-up 2", "repeat"][part as usize]
-                ),
-            };
-            say!("sound: {:6.2}s  {line}", now as f32 / FS as f32);
+            say!("sound: {:6.2}s  {}", now as f32 / FS as f32, lines[said]);
             said += 1;
         }
         if !io.write(&tx) {
@@ -722,7 +758,69 @@ fn run_sound(a: &Args) -> std::io::Result<()> {
         }
         now += BLOCK as u64;
     }
-    say!("sound: done. A recording of this from any receiver can be read with --sound-read.");
+    say!(
+        "sound: done. A recording of this from any receiver can be read with {}.",
+        match (a.tone, a.sound) {
+            (true, true) => "--tone-read and --sound-read",
+            (true, false) => "--tone-read",
+            _ => "--sound-read",
+        }
+    );
+    Ok(())
+}
+
+/// Reads a recording of the tone and says what it shows.
+fn tone_read(path: &str) -> std::io::Result<()> {
+    let bytes = std::fs::read(path)?;
+    let samples = wav_samples(&bytes).map_err(|why| std::io::Error::other(format!("{path}: {why}")))?;
+    let r = tone::analyse(&samples);
+    println!("ratchet-modem {}: {path}, {:.1} seconds of audio", env!("CARGO_PKG_VERSION"), samples.len() as f32 / FS as f32);
+    if !r.calls.is_empty() {
+        println!("station: {}", r.calls.join(", "));
+    }
+    let Some(t) = r.tone else {
+        println!("No tone was found in this recording.");
+        if samples.len() < tone::TONE_LEN + 4 * FS {
+            println!("It is too short: the tone lasts {:.0} seconds and needs a few seconds of quiet beside it.", tone::TONE_LEN as f32 / FS as f32);
+        } else {
+            println!("Nothing in it is {:.0} seconds near {:.0} Hz and then {:.0} seconds near {:.0} Hz.", tone::NOTE_LEN as f32 / FS as f32, tone::NOTES_HZ[0], tone::NOTE_LEN as f32 / FS as f32, tone::NOTES_HZ[1]);
+            println!("The tone is found down to about -24 dB in 3 kHz when receiver and transmitter are within 25 Hz of");
+            println!("each other, and down to about -5 dB when they are further apart, up to 450 Hz.");
+        }
+        return Ok(());
+    };
+    println!("tone heard, starting {:.1} s into the recording", t.at_s);
+    println!("  strength        {:+.1} dB against the noise in 3 kHz ({:+.1} dB in 1 Hz)", t.snr_db, t.snr_1hz_db);
+    println!("  frequency       {:+.1} Hz from where it was sent", t.offset_hz);
+    match t.spread_hz {
+        Some(hz) if hz < 0.3 => println!("  spread          under 0.3 Hz: a steady path, or one fading slower than a note lasts"),
+        Some(hz) => println!("  spread          {hz:.1} Hz: the path changes about every {:.1} s", 1.0 / hz),
+        None => println!("  spread          too weak to measure"),
+    }
+    let data = t.snr_db - tone::advantage_db();
+    println!();
+    println!(
+        "Data from the same station would arrive about {:.0} dB weaker, near {:+.0} dB, because a",
+        tone::advantage_db(),
+        data
+    );
+    println!("data transmission's average power is that far below the tone's. A sounding's packets need:");
+    for level in sound::LEVELS {
+        let need = ratchet_core::frame::THRESHOLDS[level];
+        println!(
+            "  level {level}   {need:+5.1} dB   {}",
+            if data >= need + 3.0 {
+                "should decode"
+            } else if data >= need - 3.0 {
+                "may decode, more likely with a top-up or a repeat"
+            } else if data >= need - 9.0 {
+                "unlikely at once; possible with a top-up or a repeat if the path fades upward"
+            } else {
+                "out of reach"
+            }
+        );
+    }
+    println!("These are estimates from one tone. Fading moves a path by 10 dB and more within seconds.");
     Ok(())
 }
 
@@ -776,10 +874,20 @@ fn sound_read(path: &str) -> std::io::Result<()> {
 
 fn main() -> std::io::Result<()> {
     let mut a = parse();
-    if let Some(path) = &a.sound_read {
-        return sound_read(path);
+    if a.sound_read.is_some() || a.tone_read.is_some() {
+        // Both may be asked of one recording: the tone first, as it is sent.
+        if let Some(path) = &a.tone_read {
+            tone_read(path)?;
+        }
+        if let Some(path) = &a.sound_read {
+            if a.tone_read.is_some() {
+                println!();
+            }
+            sound_read(path)?;
+        }
+        return Ok(());
     }
-    if a.sound {
+    if a.sound || a.tone {
         return run_sound(&a);
     }
     let test_dir = if a.test { Some(prepare_test(&mut a)?) } else { None };

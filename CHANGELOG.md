@@ -2,6 +2,35 @@
 
 All notable changes to Ratchet are recorded here. The project was called Braza up to release 0.3.0, and entries from that time keep the names then in use. Versions below 1.0 make no promise of compatibility: the protocol and the interfaces will change.
 
+## Unreleased
+
+### A tone, to find out whether a path exists
+
+- `--tone` sends an identification, ten seconds of steady tone and an identification. `--tone-read FILE` reads any receiver's recording of it: whether it was heard, how strong against the noise, how far off frequency, how much the path spread it, and which of a sounding's packets could be read at that strength. `--tone --sound` sends both in 86 seconds, and one recording can be read for both. `tools/sound-listen` takes `--tone` and `--both`.
+- The reason is the first evening on the air: seven receivers answered "no sounding heard", which does not tell a dead path from one 10 dB short. The tone carries all of the transmitter's power at one frequency, 7 dB above a data transmission's average, and is looked for in a slice 1 Hz wide. In simulation it is found, steady or fading, with data at -28 dB, which is 22 dB below the slowest packet a sounding sends; its strength reads within about 1 dB and its frequency within 0.1 Hz.
+- It is two notes, 1100 Hz and then 1900 Hz. A single tone at 1500 Hz, tried first, was "found" in 13 of 19 real recordings that held none: the bands are full of steady carriers. Two notes in turn, and a rule that a weak pair must sit within 25 Hz of where it was sent, brought that to 0 of 19. A pair further out, up to 450 Hz, is accepted only when strong, which is the case of an uncalibrated receiver beside its transmitter.
+- Nineteen recordings is few.
+
+### The tone on the air, and what it said
+
+- On 26 December 2026, at midday on 7.113 MHz, the project's 10 W station sent the tone three times with eight public receivers recording. Two heard it every time, Mojave at 430 km and western Montana at 1,220 km, and a third, Lake Chelan at 1,180 km, heard it once at the edge of what the reader will claim. Each time the receivers that heard it agreed on when it started and on its frequency to a few tenths of a hertz. This is the first Ratchet transmission received over the ionosphere.
+- It measured the transmitter: 0.8 to 1.1 Hz high at 7.113 MHz by three GPS-referenced receivers, which is 0.15 parts in a million. The 145 Hz of the evening before was all the HackRF's.
+- It found a fault no decode could have. The radio's power meter read 3 W on the first note where a tone should drive a 10 W radio to nearly 10 W: the drive was 5 dB low, and everything sent the evening before had gone out averaging about 0.6 W. With the computer's output raised 5 dB the notes read 7 W and 3 W, and the tone at Mojave rose from about -10 dB to -4 dB in 3 kHz.
+- The two notes differ by more than 3 dB at the radio's meter, so the transmit audio path loses that much between 1100 and 1900 Hz. Not yet measured properly.
+- It says where data stands. Properly driven, data from this station would arrive at Mojave near -11 dB, and the modem's slowest mode needs about -6 dB. So at 10 W, at midday, on its best path, this station is about 5 dB short of the modem working at all and 11 dB short of the slowest packet in a sounding. That is the first measurement of how far a low-power station is from being able to use Ratchet, and an argument for a slower mode.
+
+### A station made ready by one command
+
+- `tools/preflight` gets a Lab599 TX-500 on a Digirig, on a Mac, ready to transmit: it checks that the sound card is there, sets the computer's levels for it in decibels, asks the radio how it is set and puts right its mode, frequency, power and DIG gain, and starts `rigctld`. It transmits nothing. Each of those was got wrong by hand on the first evening.
+- `tools/mac-audio.swift` reads and sets one sound device's level on a Mac, by name, in decibels. macOS's own controls act on the selected output, which is usually the speakers, and show no numbers.
+- `tools/sound-listen --transmit` starts the transmission itself once the receivers are recording, so one command records, sends and reads.
+- The preflight script's radio commands were tried against a stand-in for the radio, not yet the radio.
+- The protocol gains section 14.8.
+
+### Corrections
+
+- The guide said to judge transmit drive on the Lab599 TX-500 by its ALC meter. On that radio the ALC is protection against a bad antenna match and says nothing about drive. The entry now says so, and what to go by.
+
 ## 0.5.3 (2026-12-25)
 
 ### The first time through a radio

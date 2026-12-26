@@ -382,6 +382,18 @@ The header of each has the packet's level, its number in the packet field, the p
 
 A reader of a recording decodes the first transmission alone (what discarding gets from one try), the repeat alone (its second try), the first and the repeat added (Chase), and the first with one and with both top-ups added (incremental redundancy).
 
+### 14.8 The tone
+
+The tone is a fixed sequence sent one way, like a sounding, on an operator's command and once per command. It exists to be found far below where data can be read.
+
+The sequence is: an Id control frame; the tone; an Id control frame, 0.6 s apart, each keyed and unkeyed like any other transmission. The tone is two notes, a sine wave at 1100 Hz for 5 s and then at 1900 Hz for 5 s, with no break in phase between them. It rises over the first 20 ms and falls over the last 20 ms on a raised-cosine curve. Its peak is 0.32 on the scale where a data transmission's root-mean-square level is 0.1, so its power is 7.1 dB above a data transmission's average, and a transmitter adjusted for data sends it at about the most it can.
+
+Sent together with a sounding, the tone's sequence comes first and the sounding's starts 2 s after it ends.
+
+A receiver in or out of a session makes nothing of the notes: there is no preamble before them. The two Id frames are ordinary ones.
+
+Two notes, where one would carry the same power, because steady carriers are common on the bands and most sit near the middle of the audio. A reader should require both notes at the same shift from where they were sent, each absent while the other lasts and both absent before and after.
+
 ## 15. Notes for receivers
 
 These describe the reference receiver. Other designs are free to differ.

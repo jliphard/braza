@@ -46,7 +46,7 @@ If you have not set your radio up for a data mode before, [settings for common r
 
 ## Set levels
 
-Transmit level matters more than anything else you can adjust. Turn the computer's output down until the radio's ALC meter does not move while the modem transmits, then leave it. Driving the ALC distorts the signal, and the faster speeds will not survive it. Receive level is forgiving: the modem prints its input level every five seconds, and anything between −40 and −10 dB is fine.
+Transmit level matters more than anything else you can adjust. On most radios, turn the computer's output down until the ALC meter does not move while the modem transmits, then leave it. On some, the Lab599 TX-500 among them, the ALC meter shows something else: see your radio's entry at the end of this guide. Driving the ALC distorts the signal, and the faster speeds will not survive it. Receive level is forgiving: the modem prints its input level every five seconds, and anything between −40 and −10 dB is fine.
 
 ## Run the test
 
@@ -150,13 +150,32 @@ The answer is a table: how strong each transmission arrived, which packets decod
 
 On the bench, into a dummy load or with a second receiver near your antenna, the signal is strong and all four packets should decode from their first transmission. Ours did, at about 30 dB, recorded by a HackRF running SDR++ in upper sideband with its filter widened to 3 kHz. If the faster ones do not, the transmit level is too high or something in the chain is distorting: this is a stricter check than counting calls, because the fastest packet uses the modulation least tolerant of distortion.
 
+### Send a tone first
+
+A sounding is 70 seconds, and a low-power station's is heard by few receivers. Fifteen seconds tell you beforehand which, if any:
+
+```
+./ratchet-modem --tone --mycall W6AAA --audio-in "USB Audio" --audio-out "USB Audio" --rigctld 127.0.0.1:4532
+./ratchet-modem --tone-read recording.wav
+```
+
+The tone is two notes, five seconds low and five high, between two identifications. All of the transmitter's power is in one frequency at a time, where a data transmission spreads a fifth of it over 1.9 kHz, so a receiver finds the tone some 30 dB below where it could read data. `--tone-read` says whether it was heard, how strong, how far off frequency your transmitter and that receiver are from each other, how fast the path was fading, and which of a sounding's four packets could be read at that strength. If no receiver hears the tone, a sounding will not get through either: change band, or wait an hour.
+
+`--tone --sound` sends both, tone first, in 86 seconds, and one recording can be given to `--tone-read` and `--sound-read` together.
+
+Watch the radio's power meter during the tone. A tone has no peaks to leave room for, so it should drive the radio to nearly its full power. If it reads a third of that, your drive is low and everything else you send is weaker than it need be. That is how we found ours 5 dB low.
+
+Our own 10 W station's tone, at midday on 40 m, was heard by two of eight receivers every time, at 430 and 1,220 km, at -4 and -12 dB in 3 kHz once the drive was right. Data would have arrived 7 dB below that: short of the slowest mode by about 5 dB on the better path. In nineteen real recordings that held no tone, the reader claimed none.
+
+### Recording on several receivers at once
+
 `tools/sound-listen` does the recording for you, on several receivers at once. It needs Python and the KiwiSDR project's recording program (`git clone https://github.com/jks-prv/kiwiclient` next to this repository) and numpy. The easy way is [uv](https://docs.astral.sh/uv/), which fetches numpy by itself. Give the script your dial frequency in kHz:
 
 ```
 uv run --script tools/sound-listen 7110
 ```
 
-Without uv, install numpy into your Python and run `tools/sound-listen 7110`.
+Without uv, install numpy into your Python and run `tools/sound-listen 7110`. Add `--tone` to record and read the tone in place of a sounding, or `--both` for the two together.
 
 It connects to the receivers listed in [receivers.md](receivers.md), says which are recording, tells you when to transmit, and afterwards prints for each one whether your sounding was heard and what each way of repeating would have delivered. One transmission then gives you several paths. Adding `--survey`, with 4999 or 9999 as the frequency, records WWV instead and reports each receiver's tuning error and filter, which is how to check a new receiver before relying on it.
 
@@ -254,11 +273,15 @@ PORT is the Digirig's serial port, which `ls /dev/cu.usbserial*` shows on a Mac.
 
 Three things decide whether any power comes out:
 
-- **The radio's DIG gain.** At 20 of 100 the radio keyed, showed an SWR of 1.0 and put out nothing measurable. At 50 it was right. It is in the radio's menu, and is the `MA` command over the serial port.
-- **The computer's volume for the Digirig, not for its speakers.** On a Mac the volume keys and the Sound settings act on whichever output is selected, which is usually the speakers. Open Audio MIDI Setup, select USB Audio Device, and set its output to about half.
+- **The radio's DIG gain.** At 20 of 100, which is the maker's suggested starting point, with the computer at half volume, the radio keyed, showed an SWR of 1.0 and put out nothing measurable. At 50 it was right. It is menu item 03, GAIN, DIG, and the `MA` command over the serial port. Gain here and volume at the computer do the same job, so more of one needs less of the other.
+- **The computer's volume for the Digirig, not for its speakers.** On a Mac the volume keys and the Sound settings act on whichever output is selected, which is usually the speakers, and show no numbers. `swift tools/mac-audio.swift "USB Audio"` shows the Digirig's own levels in decibels, and `--out -5` sets its output. Ours is right at -5 dB, with the input at +8 dB.
 - **The power setting**, which the radio takes from the computer as well as from its menu: `PC010;` is 1 W and `PC100;` is 10 W, on the TX-500MP as on the TX-500.
 
-With those, the power meter shows about 2 W while Ratchet transmits and the ALC does not move. That is right for a 10 W radio: the signal's peaks are about ten times its average, so the average has to sit well below the radio's rating. Do not turn the drive up to see a bigger number.
+With those, the tone (see "Send a tone first") reads about 7 W on its first note and 3 W on its second, and data reads a watt or two, flickering higher. That is right for a 10 W radio: a data transmission's peaks are more than ten times its average, so the average has to sit well below the radio's rating. Set the drive by the tone, not by trying to see a bigger number on data.
+
+`tools/preflight` does all of this in one command, and starts `rigctld` as well: `uv run --script tools/preflight 7113` checks the sound card, sets the computer's levels, asks the radio how it is set, puts right its mode, frequency, power and DIG gain, and transmits nothing.
+
+Do not go by the ALC indication on this radio. It is protection against a bad antenna match, cutting power when the SWR reaches 3, and says nothing about how hard the audio is driving the transmitter. The radio's DIG level meter shows the drive. The proof that the drive is clean is a decode: our second receiver read the fastest packet of a sounding at about 30 dB with the settings above.
 
 The radio's settings can be read and set from a terminal with Hamlib, while `rigctld` is stopped:
 

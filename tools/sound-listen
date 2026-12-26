@@ -7,12 +7,19 @@
 
     tools/sound-listen 7110                       receivers from docs/receivers.md
     tools/sound-listen 7110 host:8073 other:8073  these receivers
+    tools/sound-listen 7110 --tone                the tone only: who can hear this station at all?
+    tools/sound-listen 7110 --both                the tone, then the sounding, in one recording
+    tools/sound-listen 7110 --tone --transmit     and send it too, at the right moment (see below)
     tools/sound-listen --survey 9999              no sounding: record WWV and measure each receiver
 
 It connects to every receiver, says which ones are recording, tells you when
 to transmit (ratchet-modem --sound in another window), waits, disconnects, and
 runs ratchet-modem --sound-read on each file. The recordings and the full
 reading of each are kept; a summary is printed.
+
+Start with --tone. A tone is found some 30 dB below where data can be read,
+and takes 15 seconds, so it says which receivers hear the station at all and
+how strongly, before 70 seconds are spent on a sounding none of them can read.
 
 It needs kiwiclient, the KiwiSDR project's own recording program:
 
@@ -29,6 +36,12 @@ asks for one).
 Put the clone next to this repository or in it, or say where it is with
 --kiwiclient or the KIWICLIENT environment variable.
 
+With --transmit it also sends: when the receivers are recording it starts
+ratchet-modem itself, with your call sign from --user, the sound device from
+--audio and the keying from --rigctld. Listen on the frequency before you
+press Return: after that, the transmitter is keyed without asking again.
+tools/preflight sets a Lab599 TX-500 station up for this.
+
 These receivers belong to the people who run them. This connects a few
 seconds before the transmission and leaves straight after; keep it that way.
 """
@@ -38,6 +51,7 @@ import datetime
 import os
 import re
 import shutil
+import signal
 import struct
 import subprocess
 import sys
@@ -46,6 +60,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 SOUNDING = 71          # seconds a sounding lasts, rounded up
+TONE = 15              # seconds the tone and its two identifications last, rounded up
 SETTLE = 12            # seconds allowed for the receivers to answer
 
 
@@ -136,7 +151,9 @@ def main():
     ap.add_argument("freq", type=float, help="dial frequency in kHz, upper sideband, e.g. 7110")
     ap.add_argument("receivers", nargs="*", help="host or host:port; default, those in docs/receivers.md")
     ap.add_argument("--survey", action="store_true", help="measure the receivers on WWV (freq 4999, 9999 or 14999) instead of reading a sounding")
-    ap.add_argument("--seconds", type=int, default=None, help="how long to record (default 95, or 20 for --survey)")
+    ap.add_argument("--tone", action="store_true", help="record and read the tone (ratchet-modem --tone) in place of a sounding")
+    ap.add_argument("--both", action="store_true", help="record and read the tone and then the sounding (ratchet-modem --tone --sound)")
+    ap.add_argument("--seconds", type=int, default=None, help="how long to record (default: the transmission and 24 s, or 20 for --survey)")
     ap.add_argument("--low", type=int, default=300, help="filter's lower edge in Hz (default 300)")
     ap.add_argument("--high", type=int, default=2700, help="filter's upper edge in Hz (default 2700)")
     ap.add_argument("--agc-gain", type=int, default=None, help="turn the receivers' automatic gain control off and use this fixed gain")
@@ -144,6 +161,9 @@ def main():
     ap.add_argument("--kiwiclient", help="folder holding kiwirecorder.py")
     ap.add_argument("--modem", help="the ratchet-modem program")
     ap.add_argument("--user", default=os.environ.get("RATCHET_USER"), help="the name the receivers' owners see for this connection: your call sign (or set RATCHET_USER)")
+    ap.add_argument("--transmit", action="store_true", help="send the transmission too, when the receivers are recording")
+    ap.add_argument("--audio", default="USB Audio", help="with --transmit: the sound device the radio is on (default \"USB Audio\")")
+    ap.add_argument("--rigctld", default="127.0.0.1:4532", help="with --transmit: where rigctld listens (default 127.0.0.1:4532); \"none\" to key by VOX tone")
     ap.add_argument("--yes", action="store_true", help="do not wait for Return before the countdown")
     a = ap.parse_args()
 
@@ -152,7 +172,13 @@ def main():
     receivers = [host_port(r) for r in (a.receivers or listed_receivers())]
     if not receivers:
         sys.exit("No receivers: name some, or add them to docs/receivers.md.")
-    seconds = a.seconds or (20 if a.survey else SOUNDING + 24)
+    if a.both:
+        sent, flags, reads = TONE + 2 + SOUNDING, "--tone --sound", ("tone", "sound")
+    elif a.tone:
+        sent, flags, reads = TONE, "--tone", ("tone",)
+    else:
+        sent, flags, reads = SOUNDING, "--sound", ("sound",)
+    seconds = a.seconds or (20 if a.survey else sent + 24)
     # A receiver shows its owner who is connected, and some ask for it before they serve audio.
     user = a.user or input("Your call sign (the receivers' owners see who connects): ").strip()
     if not user:
@@ -162,9 +188,13 @@ def main():
 
     print(f"{len(receivers)} receiver(s), {a.freq:g} kHz upper sideband, filter {a.low} to {a.high} Hz, {seconds} s")
     if not a.survey and not a.yes:
-        input("Have ratchet-modem --sound ready in another window, then press Return here to connect. ")
+        if a.transmit:
+            input(f"Listen on {a.freq:g} kHz. If it is clear, press Return: this connects, then TRANSMITS as {user}. ")
+        else:
+            input(f"Have ratchet-modem {flags} ready in another window, then press Return here to connect. ")
 
     jobs = []
+    sender = None
     for host, port in receivers:
         name = f"SND.{host}_{stamp}_{a.freq:.2f}_usb"
         cmd = [sys.executable, "-u", recorder, "-s", host, "-p", str(port), "-f", f"{a.freq:g}", "-m", "usb",
@@ -191,7 +221,13 @@ def main():
             sys.exit("No receiver is recording. Nothing to wait for.")
         left = seconds - SETTLE
         if not a.survey:
-            print(f"\n>>> TRANSMIT NOW: ratchet-modem --sound ...   ({SOUNDING} s; recording stops in {left} s)\n")
+            if a.transmit:
+                keying = ["--vox-tone", "100"] if a.rigctld == "none" else ["--rigctld", a.rigctld]
+                cmd = [modem, *flags.split(), "--mycall", user, "--audio-in", a.audio, "--audio-out", a.audio, *keying]
+                print(f"\n>>> transmitting: {' '.join(cmd)}\n", flush=True)
+                sender = subprocess.Popen(cmd)
+            else:
+                print(f"\n>>> TRANSMIT NOW: ratchet-modem {flags} ...   ({sent} s; recording stops in {left} s)\n")
         stop = time.time() + left
         # kiwirecorder stops by itself at its time limit; allow it a little longer.
         while time.time() < stop + 12 and any(j["ok"] and j["proc"].poll() is None for j in jobs):
@@ -202,6 +238,13 @@ def main():
     except KeyboardInterrupt:
         print("\nStopped.")
     finally:
+        if sender is not None and sender.poll() is None:
+            # Ctrl-C is what the modem unkeys the transmitter on.
+            sender.send_signal(signal.SIGINT)
+            try:
+                sender.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                sender.kill()
         for j in jobs:
             if j["proc"].poll() is None:
                 j["proc"].terminate()
@@ -222,17 +265,31 @@ def main():
             edge = "filter not measurable (no noise visible)" if m["edges"] is None else f"filter {m['edges'][0]} to {m['edges'][1]} Hz"
             print(f"{where:28} {m['rate']} samples/s, level {m['level']:.0f} dB, {err}, {edge}")
             continue
-        out = subprocess.run([modem, "--sound-read", j["wav"]], capture_output=True, text=True).stdout
+        args = [modem]
+        for what in reads:
+            args += [f"--{what}-read", j["wav"]]
+        out = subprocess.run(args, capture_output=True, text=True).stdout
         open(j["wav"][:-4] + ".txt", "w").write(out)
-        if "No sounding was found" in out:
-            print(f"{where:28} no sounding heard")
-            continue
-        call = re.search(r"^station: (.*)$", out, re.M)
-        found = re.findall(r"^\s+(discard and resend|Chase combining|incremental redundancy)\s+(\d of 4) packets.*?:\s*(\d+) bit/s", out, re.M)
-        rates = {name: f"{packets}, {rate} bit/s" for name, packets, rate in found}
-        print(f"{where:28} heard {call.group(1) if call else '?'}")
-        for name in ("discard and resend", "Chase combining", "incremental redundancy"):
-            print(f"{'':28}   {name:24} {rates.get(name, '?')}")
+        lines = []
+        if "tone" in reads:
+            m = re.search(r"strength\s+(\S+) dB.*?frequency\s+(\S+) Hz.*?spread\s+([^\n:]+).*?near (\S+) dB", out, re.S)
+            if m:
+                lines.append(f"tone heard at {m.group(1)} dB in 3 kHz, {m.group(2)} Hz off, spread {m.group(3).strip()}; data would be near {m.group(4)} dB")
+            else:
+                lines.append("no tone heard")
+        if "sound" in reads:
+            if "No sounding was found" in out:
+                lines.append("no sounding heard")
+            else:
+                call = re.search(r"^station: (.*)$", out, re.M)
+                found = re.findall(r"^\s+(discard and resend|Chase combining|incremental redundancy)\s+(\d of 4) packets.*?:\s*(\d+) bit/s", out, re.M)
+                rates = {name: f"{packets}, {rate} bit/s" for name, packets, rate in found}
+                lines.append(f"sounding heard, {call.group(1) if call else '?'}")
+                for name in ("discard and resend", "Chase combining", "incremental redundancy"):
+                    lines.append(f"  {name:24} {rates.get(name, '?')}")
+        print(f"{where:28} {lines[0]}")
+        for line in lines[1:]:
+            print(f"{'':28} {line}")
     print(f"\nRecordings and full readings are in {a.out}")
 
 

@@ -1,0 +1,302 @@
+#!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.9"
+# dependencies = ["pyserial"]
+# ///
+"""Get a Lab599 TX-500 or TX-500MP on a Digirig, on a Mac, ready to transmit Ratchet.
+
+    tools/preflight 7113            check everything, and tune the radio to 7.113 MHz
+    tools/preflight                 check everything, leave the frequency alone
+    tools/preflight --check         look and report, change nothing
+
+It does what went wrong by hand, in the order it went wrong:
+
+ 1. The Digirig's sound card is there. On recent macOS it sometimes is not,
+    though the serial port is. If you have a command that brings it back, give
+    it with --kick or in RATCHET_KICK and it is run, up to three times.
+ 2. The Mac's levels for that sound card are set, in decibels, by name. The
+    volume keys and Sound settings act on the speakers, not on this.
+ 3. The radio is asked what it is and how it is set, and put right: DIG mode,
+    full power, DIG gain 50, and the frequency if you gave one.
+ 4. rigctld is started, keying the radio through the Digirig's control line,
+    where ratchet-modem and tools/sound-listen --transmit look for it.
+
+Nothing here transmits. The radio's relay clicks once or twice as the serial
+port is opened; that is the control line settling and puts no power out.
+
+The numbers are the ones that gave a clean signal at full power on our own
+TX-500MP: Mac output -5 dB, input +8 dB, DIG gain 50. Another radio, cable or
+Digirig may want others: --out-db, --in-db, --dig-gain.
+
+It needs uv (https://docs.astral.sh/uv/), which fetches pyserial by itself:
+
+    uv run --script tools/preflight 7113
+
+and Swift (xcode-select --install) for the level setting, and Hamlib
+(brew install hamlib) for rigctld.
+"""
+
+import argparse
+import glob
+import os
+import shlex
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import time
+
+import serial
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PIDFILE = os.path.join(REPO, "test_data", ".preflight-rigctld.pid")
+ok = True
+
+
+def say(mark, text):
+    print(f"  {mark}  {text}", flush=True)
+
+
+def bad(text):
+    global ok
+    ok = False
+    say("NO ", text)
+
+
+def find_modem(given):
+    for p in (given, os.path.join(REPO, "modem", "target", "release", "ratchet-modem"), shutil.which("ratchet-modem")):
+        if p and os.path.isfile(p):
+            return p
+    sys.exit("ratchet-modem was not found. Build it (cargo build --release -p ratchet-modem --features soundcard\n"
+             "in modem/) or say where it is with --modem.")
+
+
+def sound_card_present(modem, name):
+    out = subprocess.run([modem, "--list-audio"], capture_output=True, text=True).stdout
+    ins, outs, where = [], [], None
+    for line in out.splitlines():
+        if line.startswith("input"):
+            where = ins
+        elif line.startswith("output"):
+            where = outs
+        elif where is not None and line.strip():
+            where.append(line.strip())
+    has = lambda names: any(name.lower() in n.lower() for n in names)
+    return has(ins) and has(outs)
+
+
+def stop_our_rigctld():
+    """Stops the rigctld an earlier run of this script started, and no other."""
+    try:
+        pid = int(open(PIDFILE).read())
+    except (OSError, ValueError):
+        return
+    try:
+        if "rigctld" in subprocess.run(["ps", "-p", str(pid), "-o", "comm="], capture_output=True, text=True).stdout:
+            os.kill(pid, signal.SIGTERM)
+            time.sleep(0.5)
+    except OSError:
+        pass
+    try:
+        os.remove(PIDFILE)
+    except OSError:
+        pass
+
+
+def listening(port):
+    with socket.socket() as s:
+        s.settimeout(0.3)
+        return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+class Radio:
+    """The radio's own serial commands: two letters, digits, a semicolon."""
+
+    def __init__(self, port):
+        s = serial.Serial()
+        s.port, s.baudrate, s.timeout = port, 9600, 0.6
+        # The Digirig keys the transmitter with this line: keep it down.
+        s.rts = False
+        s.dtr = False
+        s.open()
+        try:
+            s.rts = False
+            s.dtr = False
+        except OSError:
+            pass
+        time.sleep(0.3)
+        s.reset_input_buffer()
+        self.s = s
+
+    def ask(self, command):
+        """Sends a read command and returns the digits of the answer, or None."""
+        self.s.reset_input_buffer()
+        self.s.write(command.encode())
+        answer = self.s.read_until(b";").decode(errors="replace")
+        head = command.rstrip(";")
+        if answer.startswith(head) and answer.endswith(";"):
+            return answer[len(head):-1]
+        return None
+
+    def tell(self, command):
+        self.s.write(command.encode())
+        time.sleep(0.25)
+        self.s.reset_input_buffer()
+
+    def close(self):
+        try:
+            self.s.rts = False
+        except OSError:
+            pass
+        self.s.close()
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("freq", type=float, nargs="?", help="dial frequency to set, in kHz, e.g. 7113; left alone if not given")
+    ap.add_argument("--check", action="store_true", help="report only: set nothing and start nothing")
+    ap.add_argument("--audio", default="USB Audio", help="part of the sound card's name (default \"USB Audio\")")
+    ap.add_argument("--out-db", type=float, default=-5.0, help="the Mac's output level for it, dB (default -5)")
+    ap.add_argument("--in-db", type=float, default=8.0, help="the Mac's input level for it, dB (default +8)")
+    ap.add_argument("--port", help="the Digirig's serial port (default: the one /dev/cu.usbserial* there is)")
+    ap.add_argument("--power", type=int, default=100, help="the radio's power setting, 10 to 100 (default 100: 10 W)")
+    ap.add_argument("--dig-gain", type=int, default=50, help="the radio's DIG gain, 0 to 100 (default 50)")
+    ap.add_argument("--kick", default=os.environ.get("RATCHET_KICK"), help="a command that brings a missing sound card back (or set RATCHET_KICK)")
+    ap.add_argument("--rigctld-port", type=int, default=4532, help="where rigctld is to listen (default 4532)")
+    ap.add_argument("--modem", help="the ratchet-modem program")
+    a = ap.parse_args()
+    modem = find_modem(a.modem)
+
+    print("1. The Digirig's sound card")
+    present = sound_card_present(modem, a.audio)
+    tries = 0
+    while not present and a.kick and not a.check and tries < 3:
+        tries += 1
+        say("...", f"not there; running your command to bring it back (try {tries})")
+        subprocess.run(shlex.split(a.kick))
+        time.sleep(4)
+        present = sound_card_present(modem, a.audio)
+    if present:
+        say("ok ", f"\"{a.audio}\" is there for input and output" + (f", after {tries} kick(s)" if tries else ""))
+    else:
+        bad(f"no sound device with \"{a.audio}\" in its name, for input and output both. Unplug the Digirig and plug it in again"
+            + ("." if a.kick else ", or give a command that brings it back with --kick."))
+
+    print("2. The Mac's levels for it")
+    tool = os.path.join(REPO, "tools", "mac-audio.swift")
+    if not present:
+        say("-- ", "skipped: no sound card")
+    elif not shutil.which("swift"):
+        bad("swift was not found (xcode-select --install), so the levels cannot be read or set")
+    else:
+        cmd = ["swift", tool, a.audio] + ([] if a.check else ["--out", f"{a.out_db:g}", "--in", f"{a.in_db:g}"])
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        if r.returncode != 0:
+            bad("the levels could not be " + ("read" if a.check else "set") + ": " + r.stderr.strip())
+        else:
+            for line in r.stdout.splitlines()[1:]:
+                say("ok " if not a.check else "   ", line.strip())
+            if a.check:
+                say("   ", f"wanted: output {a.out_db:+g} dB, input {a.in_db:+g} dB")
+
+    print("3. The radio")
+    ports = [a.port] if a.port else sorted(glob.glob("/dev/cu.usbserial*"))
+    if len(ports) != 1:
+        bad(("no serial port /dev/cu.usbserial* was found: is the Digirig plugged in?" if not ports
+             else f"more than one serial port, say which with --port: {' '.join(ports)}"))
+        port = None
+    else:
+        port = ports[0]
+        if not a.check:
+            stop_our_rigctld()
+        if listening(a.rigctld_port):
+            bad(f"something is already listening on port {a.rigctld_port}, probably a rigctld started by hand, and it holds the"
+                " serial port. Stop it (Ctrl-C in its window) and run this again.")
+            port = None
+    if port:
+        try:
+            radio = Radio(port)
+        except serial.SerialException as e:
+            bad(f"{port} could not be opened: {e}. Is another program (Lab599's utility, rigctld) using it?")
+            radio = None
+        if radio:
+            kind = radio.ask("ID;")
+            names = {"500": "Lab599 TX-500", "505": "Lab599 TX-500MP", "019": "a radio answering as a Kenwood TS-2000"}
+            if kind is None:
+                bad(f"nothing answered on {port} at 9600 baud. Is the radio on, and its CAT cable in the Digirig?")
+            else:
+                say("ok ", f"{names.get(kind, 'a radio that calls itself ' + kind)} on {port}")
+
+                def setting(what, read, want, write, show=lambda v: v):
+                    now = radio.ask(read)
+                    if now is None:
+                        bad(f"{what}: the radio did not answer {read}")
+                    elif now == want:
+                        say("ok ", f"{what}: {show(now)}")
+                    elif a.check:
+                        bad(f"{what}: {show(now)}, wanted {show(want)}")
+                    else:
+                        radio.tell(write)
+                        after = radio.ask(read)
+                        if after == want:
+                            say("set", f"{what}: {show(now)} -> {show(after)}")
+                        else:
+                            bad(f"{what}: asked for {show(want)}, the radio says {show(after) if after else 'nothing'}")
+
+                # DIG reads back as USB (2) when the radio is in its TS-2000
+                # protocol, and as 6 in its own. So it is written regardless,
+                # and either answer afterwards is taken.
+                mode = radio.ask("MD;")
+                if not a.check:
+                    radio.tell("MD6;")
+                    mode = radio.ask("MD;")
+                if mode == "6":
+                    say("ok ", "mode: DIG")
+                elif mode == "2" and not a.check:
+                    say("ok ", "mode: DIG was set; the radio reports it as USB, as it does in its TS-2000 protocol. Check the display says DIG")
+                else:
+                    bad(f"mode: the radio reports {mode}; DIG is wanted. Select DIG on the radio")
+                if a.freq:
+                    hz = f"{round(a.freq * 1000):011d}"
+                    setting("frequency", "FA;", hz, f"FA{hz};", lambda v: f"{int(v) / 1000:g} kHz")
+                else:
+                    now = radio.ask("FA;")
+                    say("   ", f"frequency: {int(now) / 1000:g} kHz, left alone" if now else "frequency: not read")
+                setting("power", "PC;", f"{a.power:03d}", f"PC{a.power:03d};", lambda v: f"{int(v)}% ({int(v) / 10:g} W)")
+                setting("DIG gain", "MA;", f"{a.dig_gain:03d}", f"MA{a.dig_gain:03d};", lambda v: str(int(v)))
+            radio.close()
+
+    print("4. Keying")
+    if a.check:
+        say("-- ", "not started with --check")
+    elif not port:
+        say("-- ", "skipped: no serial port to key through")
+    elif not shutil.which("rigctld"):
+        bad("rigctld was not found (brew install hamlib)")
+    else:
+        os.makedirs(os.path.dirname(PIDFILE), exist_ok=True)
+        log = open(os.path.join(REPO, "test_data", ".preflight-rigctld.log"), "w")
+        p = subprocess.Popen(["rigctld", "-m", "1", "-p", port, "-P", "RTS", "-T", "127.0.0.1", "-t", str(a.rigctld_port)],
+                             stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+        open(PIDFILE, "w").write(str(p.pid))
+        time.sleep(1.0)
+        if p.poll() is None and listening(a.rigctld_port):
+            say("ok ", f"rigctld is running (process {p.pid}) and keys through {port}. It stays until the next preflight, or: kill {p.pid}")
+        else:
+            bad("rigctld did not start: see test_data/.preflight-rigctld.log")
+
+    print()
+    if not ok:
+        print("Not ready. Put right what is marked NO and run this again.")
+        sys.exit(1)
+    if a.check:
+        print("All as wanted. Run without --check to start the keying.")
+    else:
+        f = f"{a.freq:g}" if a.freq else "FREQ"
+        print("Ready. Look at the radio: it should show RX, DIG and the frequency. Then, for example:")
+        print(f"  uv run --script tools/sound-listen {f} --tone --transmit --user YOURCALL")
+
+
+if __name__ == "__main__":
+    main()

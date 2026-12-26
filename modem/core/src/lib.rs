@@ -29,6 +29,7 @@ pub mod rng;
 pub mod shift;
 pub mod sound;
 pub mod sync;
+pub mod tone;
 
 /// Audio sample rate in Hz. Every interface carries real samples at this rate.
 pub const FS: usize = 8000;
